@@ -47,16 +47,24 @@ the design record. The verdict comes afterwards, from the crosscheck
 module reading the recorded engine result — the model that proposed
 the flow never decides whether the result passed.
 
+### 4. Fix mode - `/api/fix/propose/{id}` + `/api/fix/apply/{id}` + `/api/fix/restore/{id}`
+
+A model (future) may propose a fix as text, but the shipped fix path is deterministic: `src/engines/crosscheck/fix.py` generates rule-based patches for C02/C03/C04/C08/C09/C10/C11 recomputed from the live record. A patch is validated through `DesignRecord.from_dict` and a staleness guard before apply; invalid/stale patches are refused. Apply snapshots first (`fix:attempt-N`), saves, re-runs the report, and returns before/after + `made_worse` + a restore pointer (max 3 attempts). Unfixable checks remain hints (`FIX_HINT`). The model never chooses the verdict and never bypasses validation. The Report-tab fix UI is not shipped; the API flow is the shipped surface.
+
+### 5. RAG / embeddings - `src/rag` + `src/embeddings`
+
+Retrieval is offline and labelled. A local embedding model (`EMBEDDING_MODEL_NAME`, default `all-MiniLM-L6-v2`) is used only when present; otherwise the system falls back to deterministic hash n-gram or keyword search, and every result carries its `mode` (`embedding` / `hash` / `keyword`) - a fallback is never presented as the model. Answers below `SCORE_THRESHOLD` return "not found" (no nearest-junk). The index records the model name and refuses to mix vector spaces (`IndexModelMismatch`; rebuild to start fresh). A future model may rephrase/rerank, but may not fabricate sources or hide the mode.
+
 ## The never-side
 
-One rule, three shapes, each enforced by a different layer:
+One rule, enforced at each seam:
 
 | The model's temptation | Who enforces the refusal |
 |---|---|
-| Set a check verdict | `check.py` — verdicts are computed from the record; no input field carries one. |
-| Alter `location` / `reason` evidence | The writes go only through `PUT`, which validates the record's shape, never its verdicts; the report recomputes verdicts at read time, so stored prose cannot smuggle evidence in. |
-| Mark a record VERIFIED | `overall_status` — VERIFIED is the conjunctional fold (every check PASS, C00 gate included); it is not stored anywhere for anyone to set. |
+| Set a check verdict | `check.py` - verdicts are computed from the record; no input field carries one. |
+| Alter `location` / `reason` evidence | Writes go only through validated record load/save; report recomputes verdicts at read time. |
+| Mark a record VERIFIED | `overall_status` is the conjunctional fold (every check PASS, C00 gate included); nothing stores or accepts it as an input. |
+| Apply an unvalidated / stale fix | `fix.apply_patch` + `DesignRecord.from_dict` + staleness guard; snapshots + restore on the apply path. |
+| Present fallback retrieval as the model / mix vector spaces | `embed_with_mode` labels mode; index refuses model-name mismatch. |
 
-Adding a new seam later means stating, in code where the proposer
-sits, what it may propose and which layer enforces the never-side —
-this doc gets one more row when it does.
+Adding a new seam means stating, in code where the proposer sits, what it may propose and which layer enforces the never-side - add a row here when it happens.

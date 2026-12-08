@@ -19,18 +19,14 @@ the items still open before a real production launch.
   compilable C skeleton, validates pins/peripherals against an MCU
   database, and reports `COMPILED` only from a real toolchain run —
   otherwise `"static check only, not compiled"`.
-- **Full pytest suite: 823 passed / 24 skipped** with the `[cad]` and
-  `[vision]` extras installed (2 skip without live LLM API keys, 22
-  without the native binary; they skip with reasons, never fake).
-  Without those extras the same suite is 805 passed / 42 skipped. The
-  six LLM transport contract tests require the declared `openai` and
-  `anthropic` SDKs; with them absent the suite reports 6
-  `ModuleNotFoundError` failures, so install `requirements.txt` first.
+- **Full pytest suite (this environment): 825 passed / 42 skipped** (environment-gated: live LLM API keys, missing `Trinity.exe`, STEP kernel / pypdf extras). With `[cad]`+`[vision]` extras the baseline is 823 passed / 24 skipped; without extras 805 passed / 42 skipped. The six LLM transport contract tests require the declared `openai`/`anthropic` SDKs.
 - **Eval baseline saved** at `data/eval/results.json`
   (`python -m tools.eval.run`, environment-conditional):
   **25 PASS / 0 FAIL / 13 SKIP of 38** with the STEP kernel installed;
   **24 PASS / 0 FAIL / 14 SKIP of 38** without it (the CI backend env).
   Every SKIP names why (native binary absent / fixture not in build).
+- **Fix mode + explain (API) verified:** `/api/explain` and `/api/fix/propose|apply|restore` are live (deterministic patches for C02/C03/C04/C08/C09/C10/C11, snapshot+re-inspect, max 3 attempts, stale-patch refusal, 404 on unknown snapshot). The Report-tab Explain/Propose-fix UI is not shipped in the current frontend.
+- **RAG/embeddings (fallback path) verified:** offline embeddings with explicit `mode` (`embedding`/`hash`/`keyword`), source/page chunks, `SCORE_THRESHOLD` -> "not found" (no nearest-junk), and model-mismatch refusal. Semantic paraphrase quality is unverified on this machine because the local model is not installed (paraphrase tests skip; fallback tests pass).
 - **`.env.dummy` drives behaviour with zero code edits** — auth toggle,
   plans, GST rates, trust-page copy, feedback endpoint, eval paths, part
   library paths are all read from env at startup.

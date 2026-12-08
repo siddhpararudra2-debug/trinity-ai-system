@@ -2,86 +2,43 @@
 
 ## Overview
 
-Trinity is an AI-assisted hardware design system for embedded systems
-development. It integrates CAD, PCB, and firmware tools into a unified
-workflow with an LLM-independent core: deterministic engines grade
-their own outputs, a strict 38-prompt eval set guards against
-regressions, and every unverifiable claim is refused with a stated
-reason instead of a fake pass.
+Trinity is an AI-assisted hardware design system for embedded systems development. It integrates CAD, PCB, and firmware tools into a unified workflow with an LLM-independent core: deterministic engines grade their own outputs, a strict 38-prompt eval set guards against regressions, and every unverifiable claim is refused with a stated reason instead of a fake pass.
 
 ## Current status (counts as of commit `f00786c`, 2026-11-17)
 
-- **Backend**: 10 engines registered — math, cad, pcb, firmware,
-  verification, vision, research, simulation, robotics, crosscheck.
-  Without the native binary, pcb, firmware, simulation, robotics,
-  vision and research run real Python fallbacks (no status label): pcb
-  places, routes and design-checks a board; firmware validates
-  pins/peripherals against an MCU database and labels builds
-  `COMPILED` only when a real toolchain ran, else `"static check only,
-  not compiled"`. The native bridge is still preferred whenever
-  `Trinity.exe` exists.
-- **Built** (M20–M33): design record + cross-checks + verified report,
-  data layer + schema migration, projects/snapshots and BOM flows
-  (CSV, priced CSV, XLSX), reference library, India parts catalog, JWT
-  accounts, billing (plans, GST, signed deduped webhooks), trust pages,
-  per-day plans & limits, single/multi-domain router, eval runner with
-  `--require-native` enforcement, and Stage 14's A1–A7 / B1–B3 work
-  (XLSX BOM, enclosure lid, eval fixtures, CAD audit, RAG retrieval,
-  deterministic router, explain/fix, native audit, workers, sandbox).
-- **Open**: M34 (business basics — the feedback route and analytics
-  flag exist; error reports, events and the feedback CLI are still
-  pending), M35 (launch check), Stage 15's remaining Fix-mode and
-  embeddings work, and production hosting follow-ups — TLS certificate
-  provisioning and the reverse proxy itself (see `GO_LIVE.md` →
-  Hosting).
+- **Backend**: 10 engines registered — math, cad, pcb, firmware, verification, vision, research, simulation, robotics, crosscheck. Without the native binary, pcb, firmware, simulation, robotics, vision and research run real Python fallbacks (no status label): pcb places, routes and design-checks a board; firmware validates pins/peripherals against an MCU database and labels builds `COMPILED` only when a real toolchain ran, else `"static check only, not compiled"`. The native bridge is still preferred whenever `Trinity.exe` exists.
+- **Built** (M20–M33 + Stage 14/15 items landed): design record + cross-checks + verified report, data layer + schema migration, projects/snapshots and BOM flows (CSV, priced CSV, XLSX), reference library, India parts catalog, JWT accounts, billing (plans, GST, signed deduped webhooks), trust pages, per-day plans & limits, single/multi-domain router, eval runner with `--require-native` enforcement, and Stage 14's A1–A7 / B1–B3 work (XLSX BOM, enclosure lid, eval fixtures, CAD audit, RAG retrieval, deterministic router, explain/fix, native audit, workers, sandbox). Stage 15 items 1-2 landed real PCB and firmware Python fallbacks; fix mode and offline embeddings are implemented (see below).
+- **Open**: M34 (business basics — the feedback route and analytics flag exist; error reports, events and the feedback CLI are still pending), M35 (launch check), and production hosting follow-ups — TLS certificate provisioning and the reverse proxy itself (see `GO_LIVE.md` -> Hosting).
 - **Migration plan**: [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md) — repo audit plus a reversible, stage-by-stage plan to move the deterministic core to Rust (with Go services, retained C++ GUI/OpenCV, and Python adapters). Plan only; no Rust or Go code has shipped.
-- **UI**: `/` workspace (command bar + live engine consoles), `/projects`
-  artifacts & jobs (live catalog), `/chat`, `/login`, `/trust` (plus
-  about/contact/services/systems/team). Design records are API-only;
-  there is no dedicated design-record page in the current frontend.
+- **UI**: `/` workspace (command bar + live engine consoles), `/projects` artifacts & jobs (live catalog), `/chat`, `/login`, `/trust` (plus about/contact/services/systems/team). Design records are API-only; there is no dedicated design-record page in the current frontend.
 
 ## Getting started
 
-```
+```powershell
 .\start.ps1      # starts API + frontend, waits for real readiness
 ```
 
 API only:
 
-```
+```powershell
 python -m uvicorn src.main:app --host 127.0.0.1 --port 8000
 ```
 
-Production serving (details in `GO_LIVE.md` → Hosting):
+Production serving (details in `GO_LIVE.md` -> Hosting):
 
-- `TRINITY_ENV=production` with explicit `TRINITY_CORS_ORIGINS` — the
-  app refuses wildcard or empty origins in production at startup.
-- Worker count via `TRINITY_WEB_CONCURRENCY` (uvicorn `--workers`;
-  SQLite runs in WAL mode and records/artifacts are DB-backed, so
-  workers share state).
-- TLS terminates at the reverse proxy on the same host
-  (`--proxy-headers --forwarded-allow-ips 127.0.0.1` is pre-wired).
+- `TRINITY_ENV=production` with explicit `TRINITY_CORS_ORIGINS` — the app refuses wildcard or empty origins in production at startup.
+- Worker count via `TRINITY_WEB_CONCURRENCY` (uvicorn `--workers`; SQLite runs in WAL mode and records/artifacts are DB-backed, so workers share state).
+- TLS terminates at the reverse proxy on the same host (`--proxy-headers --forwarded-allow-ips 127.0.0.1` is pre-wired).
 
 ## Running tests
 
-```
-pytest tests/             # 823 passed, 24 skipped (with [cad] + [vision] extras)
+```powershell
+pytest tests/             # 825 passed, 42 skipped in this environment (see note)
 python tools/eval/run.py  # 25 PASS / 0 FAIL / 13 SKIP of 38 (with the STEP kernel)
 ```
 
-- The 24 pytest skips are environmental, not failures: 2 need live LLM
-  API keys, 22 need `Trinity.exe` via `TRINITY_NATIVE_EXEC`. Without
-  the `[cad]`/`[vision]` extras the same suite is 805 passed /
-  42 skipped (16 STEP-kernel tests and 2 pypdf tests join the skips,
-  with reasons). The six LLM transport contract tests need the
-  declared `openai`/`anthropic` SDKs installed; without them they fail
-  with `ModuleNotFoundError` rather than skip.
-- Eval: native-dependent prompts SKIP with their reason;
-  `--require-native` upgrades every SKIP to a FAIL for Windows-run
-  enforcement. Without the STEP kernel (cadquery/OCP) the baseline is
-  24 PASS / 0 FAIL / 14 SKIP. The saved baseline
-  (`data/eval/results.json`) is deterministic — volatile temp paths
-  and artifact hashes are scrubbed at save time.
+- The skips are environmental, not failures: some need live LLM API keys, some need `Trinity.exe` via `TRINITY_NATIVE_EXEC`, and some need optional extras (`[cad]` STEP kernel, `[vision]`/pypdf). In a full-extras + native environment the baseline recorded in docs is 823 passed / 24 skipped; without extras 805 passed / 42 skipped.
+- Eval: native-dependent prompts SKIP with their reason; `--require-native` upgrades every SKIP to a FAIL for Windows-run enforcement. Without the STEP kernel the baseline is 24 PASS / 0 FAIL / 14 SKIP. The saved baseline (`data/eval/results.json`) is deterministic — volatile temp paths and artifact hashes are scrubbed at save time.
 
 ### Eval set
 
@@ -89,37 +46,57 @@ python tools/eval/run.py  # 25 PASS / 0 FAIL / 13 SKIP of 38 (with the STEP kern
 
 ## Conventions
 
-- **Convention 9**: parts carry `bom_value`, `bom_package`, `source`
-  (required with a price), `price_note` (required when null).
-- **Price stale after 90 days**: label it, never hide it. Totals say
-  "N of M lines priced".
+- **Convention 9**: parts carry `bom_value`, `bom_package`, `source` (required with a price), `price_note` (required when null).
+- **Price stale after 90 days**: label it, never hide it. Totals say "N of M lines priced".
 
 ## API
 
-Key routes are pinned by `tests/test_route_table.py` (reference routes,
-no double `/api` prefixes, and no dangling `from-design` stub). Key
-entry points:
+48 routes (pinned by `tests/test_route_table.py`). Full reference: [docs/API.md](docs/API.md).
 
-- `POST /api/requirements/execute` — single-domain routing
-- `POST /api/workflows/execute` — multi-domain plan → DAG execution
-- `POST /api/execute` — direct engine operations
-- `/api/projects` (+ `/from-reference/{design_id}`, `/bom.csv`,
-  `/bom-priced.csv`, `/bom.xlsx`, `/bom/rebuild`, snapshots/restore,
-  `/inspect`, `/report`, `/explain`, `/fix`)
-- `/api/reference`, `/api/reference/candidates/{design_id}`,
-  `/api/match?tags=`, `/api/parts`, `/api/fabs`
-- `/api/accounts/*`, `/api/billing/*`, `/api/trust/{about,privacy,terms,ownership}`
-- `/api/uploads`, `/api/health`, `/api/feedback`
+Key groups:
+- Health/auth: `GET /api/health`, `POST /api/login`
+- Engines/jobs: `GET /api/engines`, `POST /api/execute`, `GET /api/jobs`, `GET /api/jobs/{job_id}`, `GET /api/artifacts/{artifact_id}`
+- Projects/records: `GET/PUT /api/projects/{id}`, `GET /api/projects`, `/api/projects/{id}/inspect`, `/report`, `/explain`, `/fix`, `/fix/propose/{id}`, `/fix/apply/{id}`, `/fix/restore/{id}`, snapshots, BOM (`/bom.csv`, `/bom.xlsx`, `/bom-priced.csv`, `/bom/rebuild`)
+- Reference/parts: `/api/reference`, `/api/reference/candidates/{design_id}`, `/api/match?tags=`, `/api/parts`, `/api/fabs`, `/api/projects/from-reference/{design_id}`
+- CAD/math: `/api/cad/generate|families|nest|drawings`, `/api/cad/catalog`, `/api/math/solve`
+- Routing/agents/workflows: `/api/requirements/execute`, `/api/intelligence/stream-plan` (SSE), `/api/agents/{role}/run`, `/api/workflows/execute`
+- Ops/trust: `/api/uploads`, `/api/update/check`, `/api/update/apply`, `/api/trust/{about,privacy,terms,ownership}`, `/api/feedback`
 
 ## Design record flow
 
-1. Create a record by copying a reference design
-   (`POST /api/projects/from-reference/{design_id}`) or by saving a
-   full record (`PUT /api/projects/{id}`)
-2. List/get records via `/api/projects` (design records are API-only;
-   the `/projects` UI page is the artifacts & jobs view)
-3. Export the BOM via `/api/projects/{id}/bom.csv` (priced variant:
-   `/bom-priced.csv`, spreadsheet: `/bom.xlsx`)
-4. Rebuild the BOM from a PCB fragment via `/api/projects/{id}/bom/rebuild`
-5. Save/restore/compare snapshots via `/api/projects/{id}/snapshots*`
-6. Inspect, explain or propose a fix via `/inspect`, `/explain`, `/fix`
+1. Create a record by copying a reference design (`POST /api/projects/from-reference/{design_id}`) or by saving a full record (`PUT /api/projects/{id}`).
+2. List/get records via `/api/projects` (design records are API-only; the `/projects` UI page is the artifacts & jobs view).
+3. Inspect and report: `/api/projects/{id}/inspect` (read-only) and `/api/projects/{id}/report` (HTML report; deterministic checks C00–C11 run fresh on every request).
+4. Explain/fix: `GET /api/explain?record_id=...` validates cited check ids; `POST /api/fix/propose/{id}` proposes deterministic patches for a FAILED record; `POST /api/fix/apply/{id}` snapshots, applies, saves, re-inspects and returns before/after + `made_worse` + restore pointer (max 3 attempts, stale/invalid patches refused); `POST /api/fix/restore/{id}?snapshot_id=...` restores a snapshot.
+5. BOM: `/api/projects/{id}/bom.csv`, `/bom-priced.csv`, `/bom.xlsx`; rebuild from PCB via `/api/projects/{id}/bom/rebuild`.
+6. Snapshots: list/compare/restore via `/api/projects/{id}/snapshots*`.
+
+## Fix mode (deterministic, reversible)
+
+- Rule-based patches exist for implemented check IDs: **C02, C03, C04, C08, C09, C10, C11** (`src/engines/crosscheck/fix.py`). Each patch is recomputed from the live record and validated through `DesignRecord.from_dict`; stale patches are refused.
+- Apply flow: snapshot (reason `fix:attempt-N`) -> apply -> save -> re-run report. Response includes before/after status and fail/warn counts, a diff, `made_worse`, and a `restore_snapshot_id`. Attempts are capped at 3 (server-side). Unknown snapshot ids return 404.
+- Unfixable checks remain hints (see `FIX_HINTS` in the report). Verdicts are never set by a model; they are computed by the checks.
+- The Report-tab "Explain/Propose fix" UI is **not** shipped in the current frontend; the server-side flow is available via the API and covered by `tests/test_fix_mode.py`.
+
+## RAG / embeddings (offline, honest fallbacks)
+
+- `src/embeddings` provides `embed`/`embed_with_mode`/`keyword_search` and `chunk_text`. Default model is `all-MiniLM-L6-v2` (env `EMBEDDING_MODEL_NAME`, cache `EMBEDDING_CACHE_DIR`), loaded only when the optional `[rag]` extra/model files are present. No network call at query time.
+- Modes are explicit and never disguised: `"embedding"` (local model), `"hash"` (deterministic hashed n-gram, lexical), `"keyword"` (pure lexical fallback). Results carry their `mode`.
+- `src/rag` (`RagPipeline` / `retrieve` / `answer_question`) chunks with `source`/`page` metadata, scores with cosine, and returns **"not found"** (with reason) when the top score is below `SCORE_THRESHOLD` — it never returns nearest junk as an answer.
+- Index/model safety: the index records the embedding model name and refuses to mix vector spaces (`IndexModelMismatch` / clear error); rebuild starts fresh. See [docs/RAG_EMBEDDINGS.md](docs/RAG_EMBEDDINGS.md) and [docs/llm-seams.md](docs/llm-seams.md).
+
+## LLM integration
+
+- The local adapter reads `TRINITY_MODEL_ENDPOINT` (full OpenAI-compatible `chat/completions` URL) and `TRINITY_MODEL_NAME` (optional `TRINITY_MODEL_API_KEY`). With no endpoint configured it refuses truthfully instead of pretending a model is attached. See [LLM_INTEGRATION.md](LLM_INTEGRATION.md).
+- Note: `.env.dummy` also contains `LLM_BASE_URL`/`LLM_API_KEY` for the generic adapter config, but the runtime local client reads `TRINITY_MODEL_ENDPOINT`/`TRINITY_MODEL_NAME` — set those for live model routing.
+- Models may propose plans/edits/text; they never set check verdicts or mark a record VERIFIED (see [docs/llm-seams.md](docs/llm-seams.md)).
+
+## Docs
+
+- [docs/API.md](docs/API.md) — route reference
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — system architecture
+- [docs/RAG_EMBEDDINGS.md](docs/RAG_EMBEDDINGS.md) — embeddings/RAG behavior and limits
+- [docs/llm-seams.md](docs/llm-seams.md) — model seams and the never-side rules
+- [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md) — Rust/Go migration plan (plan only)
+- [GO_LIVE.md](GO_LIVE.md) — production readiness / remaining items
+- [LLM_INTEGRATION.md](LLM_INTEGRATION.md) — LLM adapter details
