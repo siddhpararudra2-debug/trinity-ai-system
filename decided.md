@@ -4,7 +4,10 @@ Stage 12 (M25-M29), Stage 13 (M30-M33), Stage 14 (A1-A7, B1-B3), and
 Stage 15 items 1-2 (real PCB and firmware fallbacks) are complete.
 M34 is partially implemented (feedback route + analytics flag; error
 reports, events and the feedback CLI are still open). M35 (launch
-check) and Stage 15's remaining Fix-mode/embeddings work are open.
+check) and production hosting follow-ups (TLS/reverse proxy) remain
+open. Stage 15 fix mode and offline embeddings are landed (server-side
+API + tests; Report-tab fix UI not shipped; semantic-paraphrase quality
+unverified on machines without the local embedding model installed).
 
 ## Stage 12 (M25-M29) - Complete
 

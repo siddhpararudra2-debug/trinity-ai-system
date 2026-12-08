@@ -7,8 +7,11 @@ deferred-list work (M16 Linux bundle, M17 data seam, M18 engine depth
 beyond CAD). Since then: M19–M29 (design record, cross-checks,
 verified report, data layer), M30–M33 (accounts, trust, billing,
 limits), Stage 14 A1–A7 / B1–B3, and Stage 15 items 1–2 (real PCB and
-firmware Python fallbacks) are complete. Open: M34 (partial), M35, and
-Stage 15's remaining Fix-mode/embeddings work. The complete,
+firmware Python fallbacks) are complete. Stage 15 fix mode and offline
+embeddings are landed (API/tests; Report-tab fix UI not shipped;
+local-model paraphrase unverified where model files are absent). Open:
+M34 (partial), M35, and production hosting follow-ups (TLS/reverse
+proxy). The complete,
 hash-verified record lives in [MILESTONES.md](MILESTONES.md); the
 working rules are [PROCESS.md](PROCESS.md). The audit and the executable,
 reversible language-migration plan live in

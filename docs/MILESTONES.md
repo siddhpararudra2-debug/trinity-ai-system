@@ -10,7 +10,10 @@ Status: **M1–M33 complete**, plus Stage 14 (A1–A7, B1–B3) and Stage
 release hardening), Stage 8 (M14 CAD depth), Stage 9 (M15 agentic
 workflow depth), Stage 10 (M16–M18), Stage 11 (M19–M24), Stage 12
 (M25–M29), and Stage 13 (M30–M33) are all closed. Open: M34 (partial),
-M35, and Stage 15's remaining Fix-mode/embeddings work.
+M35, and production hosting follow-ups (TLS/reverse proxy). Stage 15
+fix mode and offline embeddings are landed (API/tests; Report-tab fix UI
+not shipped; local-model paraphrase unverified where model files are
+absent).
 
 Suite counts climb stage by stage; at Stage 9 close: 404/404 native
 doctests, 386 passed / 40 skipped Python tests, ruff clean, Browser E2E
@@ -671,5 +674,7 @@ certificates until public distribution begins (M12's settled policy),
 a single OpenAI-shaped self-hosted model seam whose CI truth is pinned
 by scripted fakes — CI never attaches a model — and `v1.0.0` remaining
 untagged until a release-owner decides (the pipeline-proven tag is
-`v0.9.0`). Open today: M34 (partial), M35, and Stage 15's remaining
-Fix-mode/embeddings work.
+`v0.9.0`). Open today: M34 (partial), M35, and production hosting
+follow-ups (TLS/reverse proxy). Stage 15 fix mode and offline embeddings
+are landed (API/tests; fix UI not shipped; local-model paraphrase
+unverified where model files are absent).
