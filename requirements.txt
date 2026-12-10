@@ -12,6 +12,8 @@ python-multipart>=0.0.9
 pyjwt>=2.8
 # src/main.py loads .env.dummy for the zero-code-edit runtime config.
 python-dotenv>=1.0
+# GET /api/projects/{id}/bom.xlsx writes real in-memory XLSX BOMs.
+openpyxl>=3.1
 
 # LLM transports. The clients work without them; generate()/stream() then
 # raise CapabilityUnavailableError instead of pretending to answer.

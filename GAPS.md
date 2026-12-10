@@ -1,0 +1,7 @@
+- G1 DONE BOM XLSX crash - `src/api/routes.py` shared priced-BOM rows + in-memory openpyxl export; `pyproject.toml`, `requirements.txt`, `work.md`; test `tests/test_bom_xlsx.py::test_bom_xlsx_matches_csv_headers_and_rows` + `tests/test_bom_xlsx.py::test_bom_xlsx_clear_error_when_openpyxl_missing`; full pytest 843 passed / 26 skipped, ruff, tsc, eslint.
+- G2 TODO PCB panel contract - reproduce, fix, test.
+- G3 TODO Vision panel contract - reproduce, fix, test.
+- G4 TODO Gerber placeholder - reproduce, fix, test.
+- G5 TODO PCB add_net / add_track no-ops - reproduce, fix, test.
+- G6 TODO Job timeout and retries - reproduce, fix, test.
+- G7 TODO Eval regression check - reproduce, fix, test.

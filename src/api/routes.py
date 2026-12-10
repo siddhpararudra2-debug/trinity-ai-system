@@ -379,16 +379,52 @@ def restore_project_snapshot(
 
 # M25: BOM + design backend gaps
 # -----------------------------------------------------------
-# 1) GET /api/projects/{id}/bom.csv  � export the priced BOM as CSV.
-#    Returns 404 when the record doesn't exist, 409 when the record
-#    has no BOM data (no ``bom`` section or an empty one).
-@router.get("/projects/{record_id}/bom.csv")
-async def project_bom_csv(record_id: str) -> StreamingResponse:
-    from src.engines.crosscheck.record import load_record, DesignRecordError
+def _bom_field(line: Any, name: str, default: Any = "") -> Any:
+    """Read one BOM field from JSON dictionaries or older attr records."""
+    if isinstance(line, dict):
+        value = line.get(name, default)
+    else:
+        value = getattr(line, name, default)
+    return default if value is None else value
+
+
+def _priced_bom_rows(lines: list[Any], book: Any) -> list[list[Any]]:
+    """The one priced-BOM row contract shared by CSV and XLSX exports."""
+    rows: list[list[Any]] = []
+    for line in lines:
+        if isinstance(line, dict):
+            lookup_line = line
+        elif hasattr(line, "__dict__"):
+            lookup_line = vars(line)
+        else:
+            lookup_line = {}
+        # price lookup tries (value, package) first per convention 9;
+        # fall back to part/value/ref order, then ref-only lookup.
+        hit = book.lookup_by_value_package(lookup_line)
+        if hit is None:
+            hit = book.lookup(lookup_line)
+        if hit is None and _bom_field(line, "ref", None):
+            hit = book.lookup({"ref": _bom_field(line, "ref")})
+        price_inr = hit[0] if hit else None
+        price_updated_on = hit[1] if hit else None
+        rows.append(
+            [
+                _bom_field(line, "ref") or "",
+                _bom_field(line, "part") or "",
+                _bom_field(line, "value") or "",
+                _bom_field(line, "quantity"),
+                _bom_field(line, "package") or "",
+                price_inr,
+                price_updated_on,
+            ]
+        )
+    return rows
+
+
+def _load_priced_bom(record_id: str) -> list[list[Any]]:
     from src.engines.crosscheck.bom import PRICED_BOM_COLUMNS
+    from src.engines.crosscheck.record import load_record, DesignRecordError
     from src.engines.parts.catalog import load_parts, PriceBook
-    import csv
-    import io
 
     try:
         record = load_record(record_id)
@@ -397,37 +433,22 @@ async def project_bom_csv(record_id: str) -> StreamingResponse:
     bom = getattr(record, "bom", None)
     if not bom or not bom.get("lines"):
         raise HTTPException(status_code=409, detail="no BOM data in record")
-    # Build the priced BOM using the parts catalog
-    cat = load_parts()
-    book = PriceBook(cat)
-    lines = bom["lines"]
+    book = PriceBook(load_parts())
+    return [list(PRICED_BOM_COLUMNS), *_priced_bom_rows(bom["lines"], book)]
+
+
+# 1) GET /api/projects/{id}/bom.csv  � export the priced BOM as CSV.
+#    Returns 404 when the record doesn't exist, 409 when the record
+#    has no BOM data (no ``bom`` section or an empty one).
+@router.get("/projects/{record_id}/bom.csv")
+async def project_bom_csv(record_id: str) -> StreamingResponse:
+    import csv
+    import io
+
+    rows = _load_priced_bom(record_id)
     output = io.StringIO()
     writer = csv.writer(output)
-    # Header: decided columns + price columns
-    writer.writerow(PRICED_BOM_COLUMNS)
-    for line in lines:
-        # price lookup tries part, value, ref in order; first match wins
-        # price lookup tries (value, package) first per convention 9;
-        # first match wins; fallback to part/value/ref order
-        hit = book.lookup_by_value_package(vars(line)) if hasattr(line, "__dict__") else None
-        # fallback: part, value, ref in order
-        if hit is None and hasattr(line, "__dict__"):
-            hit = book.lookup(vars(line))
-        # fallback: look up by ref
-        if hit is None and hasattr(line, "ref") and line.ref:
-            hit = book.lookup({"ref": line.ref})
-        price_inr = hit[0] if hit else None
-        price_updated_on = hit[1] if hit else None
-        row = [
-            getattr(line, "ref", "") or "",
-            getattr(line, "part", "") or "",
-            getattr(line, "value", "") or "",
-            getattr(line, "quantity", "") or "",
-            getattr(line, "package", "") or "",
-            price_inr,
-            price_updated_on,
-        ]
-        writer.writerow(row)
+    writer.writerows(rows)
     csv_bytes = output.getvalue().encode("utf-8")
     return StreamingResponse(
         iter([csv_bytes]),
@@ -441,53 +462,27 @@ async def project_bom_csv(record_id: str) -> StreamingResponse:
 #    has no BOM data (no ``bom`` section or an empty one).
 @router.get("/projects/{record_id}/bom.xlsx")
 async def project_bom_xlsx(record_id: str) -> StreamingResponse:
-    from src.engines.crosscheck.record import load_record, DesignRecordError
-    from src.engines.crosscheck.bom import PRICED_BOM_COLUMNS
-    from src.engines.parts.catalog import load_parts, PriceBook
-    import openpyxl
     from io import BytesIO
 
+    rows = _load_priced_bom(record_id)
     try:
-        record = load_record(record_id)
-    except DesignRecordError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    bom = getattr(record, "bom", None)
-    if not bom or not bom.get("lines"):
-        raise HTTPException(status_code=409, detail="no BOM data in record")
-    # Build the priced BOM using the parts catalog
-    cat = load_parts()
-    book = PriceBook(cat)
-    lines = bom["lines"]
+        import openpyxl
+    except ImportError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "XLSX export requires openpyxl, which is not installed; "
+                "install it with `pip install openpyxl`."
+            ),
+        ) from exc
+
     output = BytesIO()
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "BOM"
-    # Header row
-    ws.append(PRICED_BOM_COLUMNS)
-    for line in lines:
-        # price lookup tries part, value, ref in order; first match wins
-        # price lookup tries (value, package) first per convention 9;
-        # first match wins; fallback to part/value/ref order
-        hit = book.lookup_by_value_package(vars(line)) if hasattr(line, "__dict__") else None
-        # fallback: part, value, ref in order
-        if hit is None and hasattr(line, "__dict__"):
-            hit = book.lookup(vars(line))
-        # fallback: look up by ref
-        if hit is None and hasattr(line, "ref") and line.ref:
-            hit = book.lookup({"ref": line.ref})
-        price_inr = hit[0] if hit else None
-        price_updated_on = hit[1] if hit else None
-        row = [
-            getattr(line, "ref", "") or "",
-            getattr(line, "part", "") or "",
-            getattr(line, "value", "") or "",
-            getattr(line, "quantity", "") or "",
-            getattr(line, "package", "") or "",
-            price_inr,
-            price_updated_on,
-        ]
-        ws.append(row)
-    wb.save(output)
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.title = "BOM"
+    for row in rows:
+        sheet.append(row)
+    workbook.save(output)
     output.seek(0)
     return StreamingResponse(
         iter([output.read()]),

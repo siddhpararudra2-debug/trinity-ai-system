@@ -18,6 +18,8 @@ dependencies = [
     "pyjwt>=2.8",
     # src/main.py loads .env.dummy for the zero-code-edit runtime config.
     "python-dotenv>=1.0",
+    # GET /api/projects/{id}/bom.xlsx writes real in-memory XLSX BOMs.
+    "openpyxl>=3.1",
 ]
 
 [project.optional-dependencies]

@@ -143,11 +143,12 @@ M35 launch check (3-4 days). [ pending ]
 - [x] Stage 14 pre-work: CI lint gate repair — `ruff check src tests` green again; two latent NameErrors in `src/vector_store` fixed (missing `src.embeddings` import); 707 passed / 26 skipped unchanged.
 - [x] A3.1 runner honesty: p035's stale "binaries absent" claim fixed; `--require-native` now structural (every SKIP fails on a native-capable claim); runner tests native-state-aware; 708 passed / 26 skipped.
 
-- [x] A1 XLSX BOM export — `[xlsx] extra + GET /api/projects/{id}/bom.xlsx`.
-  New `[xlsx]` optional dependency (openpyxl); endpoint mirrors the CSV BOM
+- [x] A1 XLSX BOM export — `openpyxl + GET /api/projects/{id}/bom.xlsx`.
+  Required `openpyxl` dependency; endpoint mirrors the CSV BOM
   route (404 if record missing, 409 if no BOM data, priced rows with
   ref/part/value/quantity/package/price_inr/price_updated_on). Uses
-  openpyxl Workbook/WS.append to produce a valid .xlsx file. Proof:
+  openpyxl Workbook/WS.append to produce a valid in-memory .xlsx file;
+  a missing library returns a clear error. Proof:
   pytest 708 passed / 26 skipped, ruff clean.
 - [x] A2 Enclosure lid export — lid parameter ("none" | "removable" with
   lid_thickness / lid_clearance / screw_posts). build_enclosure(ir) returns
