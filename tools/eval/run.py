@@ -193,39 +193,38 @@ def main(argv: list[str] | None = None) -> int:
                 )
     _print_table(rows)
 
-    # Save scores if enabled
+    results = [
+        {
+            "id": row["id"],
+            "domain": row["domain"],
+            "verdict": row["verdict"],
+            "detail": scrub_volatile(row["detail"]),
+        }
+        for row in rows
+    ]
+    results_path = Path(EVAL_RESULTS_PATH)
+    regressions: list[str] = []
+
+    # Read the old baseline BEFORE replacing it. A baseline edited to look
+    # better than reality must still be compared against what actually ran.
+    if EVAL_FLAG_REGRESSIONS and results_path.exists():
+        previous = json.loads(results_path.read_text(encoding="utf-8"))
+        prev_by_id = {r["id"]: r["verdict"] for r in previous}
+        for row in results:
+            if row["id"] in prev_by_id and row["verdict"] != prev_by_id[row["id"]]:
+                message = (
+                    f"REGRESSION: {row['id']} changed from "
+                    f"{prev_by_id[row['id']]} to {row['verdict']}"
+                )
+                regressions.append(message)
+                print(message)
+
     if EVAL_SAVE_SCORES:
-        results = []
-        for row in rows:
-            results.append(
-                {
-                    "id": row["id"],
-                    "domain": row["domain"],
-                    "verdict": row["verdict"],
-                    "detail": scrub_volatile(row["detail"]),
-                }
-            )
-        results_path = Path(EVAL_RESULTS_PATH)
         results_path.parent.mkdir(parents=True, exist_ok=True)
         results_path.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
         print(f"\nScores saved to {EVAL_RESULTS_PATH}")
 
-    # Flag regressions if enabled
-    if EVAL_FLAG_REGRESSIONS:
-        results_path = Path(EVAL_RESULTS_PATH)
-        if results_path.exists():
-            previous = json.loads(results_path.read_text(encoding="utf-8"))
-            # Simple regression detection: check if any previously PASS
-            # prompts are now FAIL or SKIP
-            prev_by_id = {r["id"]: r["verdict"] for r in previous}
-            for row in rows:
-                if row["id"] in prev_by_id and row["verdict"] != prev_by_id[row["id"]]:
-                    print(
-                        f"REGRESSION: {row['id']} changed from "
-                        f"{prev_by_id[row['id']]} to {row['verdict']}"
-                    )
-
-    return 1 if any(row["verdict"] == "FAIL" for row in rows) else 0
+    return 1 if any(row["verdict"] == "FAIL" for row in results) or regressions else 0
 
 
 if __name__ == "__main__":
