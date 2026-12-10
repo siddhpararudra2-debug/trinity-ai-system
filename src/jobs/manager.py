@@ -17,8 +17,9 @@ from __future__ import annotations
 
 import json
 import shutil
+import threading
 import uuid
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -38,6 +39,35 @@ from src.engines.registry import registry
 from src.models.schemas import JobOut
 
 log = get_logger("jobs")
+
+# Retry only failures that plausibly come from infrastructure, never caller
+# validation, missing capabilities, or an engine's honest negative result.
+INFRASTRUCTURE_ERROR_CODES = frozenset(
+    {"job_timeout", "engine_crash", "worker_crash", "engine_worker_crash"}
+)
+NON_RETRYABLE_BUILTIN_ERRORS = (
+    AttributeError,
+    ImportError,
+    KeyError,
+    TypeError,
+    ValueError,
+)
+
+
+class JobTimeoutError(TrinityError):
+    code = "job_timeout"
+
+
+def _is_infrastructure_failure(exc: Exception) -> bool:
+    if isinstance(exc, TrinityError):
+        return exc.code in INFRASTRUCTURE_ERROR_CODES
+    if isinstance(exc, NON_RETRYABLE_BUILTIN_ERRORS):
+        return False
+    if isinstance(exc, (TimeoutError, ConnectionError, BrokenPipeError, OSError)):
+        return True
+    # Unexpected worker failures are crashes; known caller/validation errors
+    # are not. Engine-raised TrinityError classes are classified above.
+    return isinstance(exc, (RuntimeError, EOFError))
 
 # Per-user job count tracking (in-memory; replace with Redis in production)
 _user_job_counts: dict[str, int] = {}
@@ -73,29 +103,45 @@ def _release_user_limit(user_id: str | None = None) -> None:
 
 
 def _with_timeout(
-    func, timeout_seconds: int, user_id: str | None = None
+    func, timeout_seconds: int | float, user_id: str | None = None
 ) -> Any:
     """Run *func* with a wall-clock timeout.
 
     The per-user limit is enforced by the caller (run_sync) exactly once;
-    this wrapper only bounds the wall clock. Engine calls run in a worker
-    thread via asyncio.to_thread, so the timeout must be thread-based:
-    asyncio.wait_for cannot join a sync call from inside a plain thread.
+    this wrapper only bounds the wall clock. On timeout we return control
+    immediately instead of waiting for a stuck worker. The worker is
+    cancelled if it has not started; an already-running lightweight worker
+    may continue in the background, but it cannot block the caller. Hard kill
+    of a stuck engine requires a separate-process runner.
 
-    Returns the function result, or raises TrinityError(job_timeout) if it
-    exceeds the limit.
+    Returns the function result, or raises JobTimeoutError if it exceeds
+    the limit.
     """
     if not SAFE_EXECUTION_ENABLED or not timeout_seconds or timeout_seconds <= 0:
         return func()
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        future = pool.submit(func)
+    future: Future[Any] = Future()
+
+    def run_worker() -> None:
+        if not future.set_running_or_notify_cancel():
+            return
         try:
-            return future.result(timeout=timeout_seconds)
-        except TimeoutError as exc:  # concurrent.futures.TimeoutError
-            raise TrinityError(
-                code="job_timeout",
-                message=f"Job timed out after {timeout_seconds}s",
-            ) from exc
+            future.set_result(func())
+        except Exception as exc:  # noqa: BLE001 - deliver worker failure to caller
+            future.set_exception(exc)
+
+    # A daemon lightweight worker cannot hold up caller return, interpreter
+    # shutdown, or process exit. Hard kill remains separate-process work.
+    thread = threading.Thread(target=run_worker, name="trinity-job", daemon=True)
+    thread.start()
+    try:
+        result = future.result(timeout=timeout_seconds)
+    except TimeoutError as exc:
+        future.cancel()
+        raise JobTimeoutError(f"Job timed out after {timeout_seconds}s") from exc
+    except Exception:
+        future.cancel()
+        raise
+    return result
 
 
 class JobManager:
@@ -289,8 +335,9 @@ class JobManager:
                     return response
 
                 except TrinityError as exc:
-                    if attempt < max_retries:
-                        # Retry
+                    if attempt < max_retries and _is_infrastructure_failure(exc):
+                        # Retry infrastructure failures (timeout/crash), never
+                        # caller validation or honest capability refusals.
                         continue
                     # Final failure
                     self._update_job(
@@ -310,7 +357,7 @@ class JobManager:
                         "job_id": job_id,
                     }
                 except Exception as exc:  # noqa: BLE001 — intentional catch-all: mark failed, never stuck running
-                    if attempt < max_retries:
+                    if attempt < max_retries and _is_infrastructure_failure(exc):
                         continue
                     err = {"code": "engine_execution_error", "message": str(exc), "details": {}}
                     self._update_job(
