@@ -1010,6 +1010,10 @@ function VisionPanel() {
 
   async function run() {
     if (!source || state.busy) return;
+    if (!hasCapability(op)) {
+      setState({ busy: false, result: null, error: `${VISION_LABEL[op]} needs native engine.` });
+      return;
+    }
     if (op === 'image_match_features' && !matchSource) {
       setState({ busy: false, result: null, error: 'Choose a second image for feature matching.' });
       return;
