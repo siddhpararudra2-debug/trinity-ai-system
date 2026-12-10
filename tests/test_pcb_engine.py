@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from src.core.errors import CapabilityUnavailableError
 from src.engines.pcb import (
     BOTTOM_LAYER,
     DEFAULT_TRACK_WIDTH_MM,
@@ -405,15 +406,12 @@ def test_validate_op_still_grades_record_shaped_input(engine: PcbEngine) -> None
 # ------------------------------------------------------------- export ---
 
 
-def test_export_writes_layers_and_labels_the_placeholder(engine: PcbEngine) -> None:
+def test_export_without_native_refuses_instead_of_writing_placeholders(engine: PcbEngine) -> None:
     netlist: dict[str, Any] = {}
     netlist.update(_comp("U1", ["N"], x=10.0, y=10.0))
     netlist.update(_comp("U2", ["N"], x=30.0, y=10.0))
-    result = engine.execute(
-        "export",
-        {"width_mm": 50.0, "height_mm": 20.0, "netlist": netlist},
-    )
-    assert result.success is True
-    assert result.pending_artifacts, "export produced no layer files"
-    assert result.result["gerber_status"].startswith("placeholder")
-    assert result.result["tracks"], "export should carry the routed tracks"
+    with pytest.raises(CapabilityUnavailableError, match="unavailable without native"):
+        engine.execute(
+            "export",
+            {"width_mm": 50.0, "height_mm": 20.0, "netlist": netlist},
+        )

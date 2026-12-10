@@ -212,11 +212,12 @@ B3 Sandbox and limits - SAFE_EXECUTION config driven via .env.dummy/SAFE_EXECUTI
   result on any finding. Legacy output shape preserved (crosscheck + eval
   fixtures untouched); additive keys: tracks/vias/layers/design_rules/
   placement_mode/design_checks. `describe()` drops `"scaffolded"` per the
-  M18 convention (real fallbacks carry no status); export still writes
-  placeholder gerber and now labels it `gerber_status: "placeholder…"`.
-  Native-only stays native-only: real gerber/drill content, pad-level
-  routing, footprint libraries (approximate size table + `size_mm`
-  override instead). `LLM-LINK:` seam documented in the module docstring.
+  M18 convention (real fallbacks carry no status); export returns
+  `CapabilityUnavailableError` without native Trinity.exe, and no placeholder
+  Gerber or drill output is written. Native-only stays native-only: real
+  gerber/drill content, pad-level routing, footprint libraries (approximate
+  size table + `size_mm` override instead). `LLM-LINK:` seam documented in
+  the module docstring.
   Eval `_native_skip` rewritten status-agnostic (skip unless the engine
   reports `bridged`); baseline regenerated — verdicts unchanged
   (25 PASS / 0 FAIL / 13 SKIP), byte-deterministic across two runs.

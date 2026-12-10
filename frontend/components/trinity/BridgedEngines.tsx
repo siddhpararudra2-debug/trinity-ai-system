@@ -407,6 +407,7 @@ function PcbPanel() {
   async function exportKicad() {
     if (!design || state.busy) return;
     setState({ busy: true, result: state.result, error: null });
+    setKicad(null);
     try {
       const result = await executeEngine('pcb', 'export', { design, project: projectName.trim() });
       if (result.success) {
