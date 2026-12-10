@@ -1,5 +1,5 @@
 - G1 DONE BOM XLSX crash - `src/api/routes.py` shared priced-BOM rows + in-memory openpyxl export; `pyproject.toml`, `requirements.txt`, `work.md`; test `tests/test_bom_xlsx.py::test_bom_xlsx_matches_csv_headers_and_rows` + `tests/test_bom_xlsx.py::test_bom_xlsx_clear_error_when_openpyxl_missing`; full pytest 843 passed / 26 skipped, ruff, tsc, eslint.
-- G2 TODO PCB panel contract - reproduce, fix, test.
+- G2 DONE PCB panel contract - `src/engines/pcb/__init__.py` emits native-shaped `design`, `component_count`, `pins`, `rules`, `passed`, and panel-compatible validation; `frontend/components/trinity/BridgedEngines.tsx` reads `GET /api/engines` `pcb.capabilities`, renders supported ops only, and preserves the read shapes in a contract comment; test `tests/test_pcb_panel_contract.py::test_generated_design_matches_panel_contract_without_native`; full pytest 844 passed / 26 skipped, ruff, tsc, eslint.
 - G3 TODO Vision panel contract - reproduce, fix, test.
 - G4 TODO Gerber placeholder - reproduce, fix, test.
 - G5 TODO PCB add_net / add_track no-ops - reproduce, fix, test.

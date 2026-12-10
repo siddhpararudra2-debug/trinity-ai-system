@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   executeEngine,
   getArtifactUrl,
+  getEngines,
   uploadImage,
   TrinityApiError,
   type ArtifactOut,
@@ -85,6 +86,25 @@ function Field({ label, value, onChange, hint }: {
       />
     </label>
   );
+}
+
+/** Ops are rendered only when GET /api/engines advertises them for this engine. */
+function useEngineCapabilities(engineName: string): string[] {
+  const [capabilities, setCapabilities] = useState<string[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    getEngines().then((engines) => {
+      if (!active) return;
+      const engine = engines?.find((entry) => entry.name === engineName);
+      setCapabilities(Array.isArray(engine?.capabilities) ? engine.capabilities : []);
+    });
+    return () => {
+      active = false;
+    };
+  }, [engineName]);
+
+  return capabilities;
 }
 
 function ResultHead({ result }: { result: TrinityResult }) {
@@ -247,7 +267,19 @@ function SimulationPanel() {
   );
 }
 
+/**
+ * PCB panel contract (native + pure-Python shapes):
+ * - generate/add_net: result.result.design
+ *   design.components[] reads ref, part?, footprint?, layer?, pins[];
+ *   pins[] reads number, name, electrical; design.nets[] holds added nets.
+ * - validate: result.result reads passed, component_count, rules[];
+ *   rules[] reads rule, passed, severity?, message?.
+ * - export: artifacts[] reads type === "kicad_pcb", artifact_id, size_bytes.
+ * - operations render only when GET /api/engines advertises pcb.capabilities.
+ */
 function PcbPanel() {
+  const supportedOps = useEngineCapabilities('pcb');
+  const hasCapability = (operation: string) => supportedOps.includes(operation);
   const [width, setWidth] = useState('50');
   const [height, setHeight] = useState('40');
   const [preset, setPreset] = useState('esp32');
@@ -289,8 +321,11 @@ function PcbPanel() {
       // create_board leaves every power pin on no net, which its own DRC then
       // rejects — so a board with components could never be exported. Wire
       // each distinct power-pin name into its own net here, and show what was
-      // created rather than doing it silently.
-      const netted = await autoNet(initial);
+      // created rather than doing it silently. Engines without add_net keep
+      // the generated board unchanged instead of calling an unsupported op.
+      const netted = hasCapability('add_net')
+        ? await autoNet(initial)
+        : { design: initial, nets: [], error: null };
       setDesign(netted.design);
       setNets(netted.nets);
       setState({
@@ -426,27 +461,33 @@ function PcbPanel() {
         </label>
         <Field label="PROJECT_NAME" value={projectName} onChange={setProjectName} hint="trinity_board" />
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <button className="btn-generate" onClick={generate} disabled={state.busy} type="button">
-            {state.busy ? 'WORKING…' : 'GENERATE →'}
-          </button>
-          <button
-            className="btn-generate"
-            onClick={validate}
-            disabled={state.busy || !design}
-            type="button"
-            title="Validate the generated board"
-          >
-            VALIDATE →
-          </button>
-          <button
-            className="btn-generate"
-            onClick={exportKicad}
-            disabled={state.busy || !design}
-            type="button"
-            title="Export a KiCad .kicad_pcb file. The engine refuses to export a board that fails its own checks."
-          >
-            EXPORT KICAD →
-          </button>
+          {hasCapability('generate') && (
+            <button className="btn-generate" onClick={generate} disabled={state.busy} type="button">
+              {state.busy ? 'WORKING…' : 'GENERATE →'}
+            </button>
+          )}
+          {hasCapability('validate') && (
+            <button
+              className="btn-generate"
+              onClick={validate}
+              disabled={state.busy || !design}
+              type="button"
+              title="Validate the generated board"
+            >
+              VALIDATE →
+            </button>
+          )}
+          {hasCapability('export') && (
+            <button
+              className="btn-generate"
+              onClick={exportKicad}
+              disabled={state.busy || !design}
+              type="button"
+              title="Export a KiCad .kicad_pcb file. The engine refuses to export a board that fails its own checks."
+            >
+              EXPORT KICAD →
+            </button>
+          )}
         </div>
       </div>
       {state.error && <p className="ws-error">{state.error}</p>}
@@ -901,7 +942,9 @@ type VisionOp =
   | 'image_resize'
   | 'image_grayscale'
   | 'image_edges'
-  | 'image_stats';
+  | 'image_stats'
+  | 'image_contours'
+  | 'image_match_features';
 
 const VISION_LABEL: Record<VisionOp, string> = {
   image_inspect: 'INSPECT',
@@ -909,6 +952,8 @@ const VISION_LABEL: Record<VisionOp, string> = {
   image_grayscale: 'GRAYSCALE',
   image_edges: 'EDGE DETECT',
   image_stats: 'STATISTICS',
+  image_contours: 'CONTOURS',
+  image_match_features: 'FEATURE MATCH',
 };
 
 const round2 = (n: unknown) =>
@@ -921,8 +966,11 @@ const fmtChannels = (v: unknown) => {
 };
 
 function VisionPanel() {
+  const supportedOps = useEngineCapabilities('vision');
+  const hasCapability = (operation: string) => supportedOps.includes(operation);
   const [uploaded, setUploaded] = useState<ArtifactOut | null>(null);
   const [source, setSource] = useState<ArtifactOut | null>(null);
+  const [matchSource, setMatchSource] = useState<ArtifactOut | null>(null);
   const [fileName, setFileName] = useState('');
   const [op, setOp] = useState<VisionOp>('image_inspect');
   const [width, setWidth] = useState('640');
@@ -949,8 +997,23 @@ function VisionPanel() {
     }
   }
 
+  async function pickMatch(file: File) {
+    if (state.busy) return;
+    try {
+      const ref = await uploadImage(file);
+      setMatchSource(ref);
+    } catch (e) {
+      setMatchSource(null);
+      setState({ busy: false, result: null, error: errorText(e) });
+    }
+  }
+
   async function run() {
     if (!source || state.busy) return;
+    if (op === 'image_match_features' && !matchSource) {
+      setState({ busy: false, result: null, error: 'Choose a second image for feature matching.' });
+      return;
+    }
 
     const parameters: Record<string, unknown> = { artifact_id: source.artifact_id };
     if (op === 'image_resize') {
@@ -973,6 +1036,9 @@ function VisionPanel() {
     if (op === 'image_edges') {
       parameters.low = Number(low);
       parameters.high = Number(high);
+    }
+    if (op === 'image_match_features') {
+      parameters.second_path = matchSource?.path;
     }
 
     setState({ busy: true, result: null, error: null });
@@ -1064,11 +1130,27 @@ function VisionPanel() {
             disabled={state.busy || !source}
             onChange={(e) => setOp(e.target.value as VisionOp)}
           >
-            <option value="image_inspect">INSPECT · metadata only</option>
-            <option value="image_resize">RESIZE · to WIDTH_PX × HEIGHT_PX</option>
-            <option value="image_grayscale">GRAYSCALE · single channel</option>
-            <option value="image_edges">EDGE DETECT · Canny</option>
-            <option value="image_stats">STATISTICS · per-channel</option>
+            <option value="image_inspect" disabled={!hasCapability('image_inspect')}>
+              INSPECT · metadata only{!hasCapability('image_inspect') ? ' · needs native engine' : ''}
+            </option>
+            <option value="image_resize" disabled={!hasCapability('image_resize')}>
+              RESIZE · to WIDTH_PX × HEIGHT_PX{!hasCapability('image_resize') ? ' · needs native engine' : ''}
+            </option>
+            <option value="image_grayscale" disabled={!hasCapability('image_grayscale')}>
+              GRAYSCALE · single channel{!hasCapability('image_grayscale') ? ' · needs native engine' : ''}
+            </option>
+            <option value="image_edges" disabled={!hasCapability('image_edges')}>
+              EDGE DETECT · Canny{!hasCapability('image_edges') ? ' · needs native engine' : ''}
+            </option>
+            <option value="image_stats" disabled={!hasCapability('image_stats')}>
+              STATISTICS · per-channel{!hasCapability('image_stats') ? ' · needs native engine' : ''}
+            </option>
+            <option value="image_contours" disabled={!hasCapability('image_contours')}>
+              CONTOURS{!hasCapability('image_contours') ? ' · needs native engine' : ''}
+            </option>
+            <option value="image_match_features" disabled={!hasCapability('image_match_features')}>
+              FEATURE MATCH{!hasCapability('image_match_features') ? ' · needs native engine' : ''}
+            </option>
           </select>
         </label>
 
@@ -1095,6 +1177,22 @@ function VisionPanel() {
               />
             </label>
           </>
+        )}
+
+        {op === 'image_match_features' && (
+          <label className="ws-field">
+            <span>MATCH_IMAGE</span>
+            <input
+              className="ws-input"
+              type="file"
+              accept="image/png,image/jpeg,image/bmp"
+              disabled={state.busy}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) pickMatch(file);
+              }}
+            />
+          </label>
         )}
 
         {op === 'image_edges' && (

@@ -118,8 +118,117 @@ class PcbEngine(BaseEngine):
 
     # -------------------------------------------------------- execute ---
 
+    def _execute_design_validate(self, design: dict[str, Any]) -> EngineResult:
+        """Validate the native-shaped ``PcbDesign`` panel contract."""
+        rules: list[dict[str, Any]] = []
+
+        def add_rule(rule: str, passed: bool, message: str, severity: str = "error") -> None:
+            rules.append({"rule": rule, "passed": passed, "message": message, "severity": severity})
+
+        board = design.get("board") if isinstance(design.get("board"), dict) else {}
+        width = board.get("width_mm", design.get("board_width_mm", 0.0))
+        height = board.get("height_mm", design.get("board_height_mm", 0.0))
+        try:
+            dimensions_ok = float(width) > 0 and float(height) > 0
+        except (TypeError, ValueError):
+            dimensions_ok = False
+        add_rule("board.dimensions", dimensions_ok, "Board dimensions are positive" if dimensions_ok else "Board width and height must be positive")
+
+        components_raw = design.get("components", [])
+        components_ok = isinstance(components_raw, list)
+        components = components_raw if components_ok else []
+        add_rule("components.shape", components_ok, "components must be a list" if not components_ok else "Components are a list")
+        component_count = len(components)
+
+        refs: list[str] = []
+        known_pins: set[str] = set()
+        for component in components:
+            if not isinstance(component, dict):
+                add_rule("component.shape", False, "component entries must be objects")
+                continue
+            ref = str(component.get("ref", ""))
+            refs.append(ref)
+            pins_raw = component.get("pins", [])
+            pins = pins_raw if isinstance(pins_raw, list) else []
+            if not isinstance(pins_raw, list):
+                add_rule(f"component.{ref or '?'}.pins", False, "component pins must be a list")
+            for pin in pins:
+                if not isinstance(pin, dict):
+                    add_rule(f"component.{ref or '?'}.pin", False, "pin entries must be objects")
+                    continue
+                number = str(pin.get("number", pin.get("name", "")))
+                known_pins.add(f"{ref}.{number}")
+                if pin.get("name"):
+                    known_pins.add(f"{ref}.{pin['name']}")
+        duplicate_refs = sorted({ref for ref in refs if ref and refs.count(ref) > 1})
+        add_rule("component.refs_unique", not duplicate_refs, "Component references are unique" if not duplicate_refs else f"Duplicate component refs: {duplicate_refs}")
+        refs_present = all(refs) if refs else True
+        add_rule("component.refs_present", refs_present, "Every component has a reference" if refs_present else "Component reference is missing")
+
+        nets_raw = design.get("nets", [])
+        nets_ok = isinstance(nets_raw, list)
+        nets = nets_raw if nets_ok else []
+        if not nets_ok:
+            add_rule("nets.shape", False, "nets must be a list")
+        net_names: list[str] = []
+        for net in nets:
+            if isinstance(net, str):
+                net_names.append(net)
+            elif isinstance(net, dict) and isinstance(net.get("name"), str):
+                net_names.append(net["name"])
+        duplicate_nets = sorted({name for name in net_names if name and net_names.count(name) > 1})
+        add_rule("nets.unique", not duplicate_nets, "No duplicate nets" if not duplicate_nets else f"Duplicate nets: {duplicate_nets}")
+        known_nets = {name for name in net_names if name}
+
+        if nets_ok:
+            for net in nets:
+                if not isinstance(net, dict):
+                    continue
+                pin_refs = net.get("pins", []) or []
+                if not isinstance(pin_refs, list):
+                    add_rule("nets.pin_refs", False, "Net pins must be a list")
+                    continue
+                for pin_ref in pin_refs:
+                    if not isinstance(pin_ref, str):
+                        add_rule("nets.pin_refs", False, "Net pins must be 'REF.NUM' strings")
+                    elif pin_ref and known_pins and pin_ref not in known_pins:
+                        add_rule("nets.pin_refs", False, f"Net references unknown pin '{pin_ref}'")
+
+        tracks_raw = design.get("tracks", [])
+        tracks_ok = isinstance(tracks_raw, list)
+        tracks = tracks_raw if tracks_ok else []
+        if not tracks_ok:
+            add_rule("tracks.shape", False, "tracks must be a list")
+        valid_layers = {TOP_LAYER, BOTTOM_LAYER}
+        for track in tracks:
+            if not isinstance(track, dict):
+                add_rule("track.shape", False, "track entries must be objects")
+                continue
+            layer = track.get("layer", TOP_LAYER)
+            add_rule("track.layer", layer in valid_layers, f"Track layer must be one of {sorted(valid_layers)}")
+            net = track.get("net", "")
+            if net and known_nets and net not in known_nets:
+                add_rule("track.net", False, f"Track references unknown net '{net}'")
+
+        passed = all(rule["passed"] for rule in rules)
+        failed = [rule for rule in rules if not rule["passed"]]
+        message = "PCB design passed validation" if passed else "PCB design failed validation checks"
+        result = {"design": design, "passed": passed, "rules": rules, "message": message, "component_count": component_count}
+        return EngineResult(
+            success=passed,
+            engine=self.name,
+            operation="validate",
+            result=result,
+            validation=ValidationResult(status="VALIDATED" if passed else "FAILED", checks={"rules": rules, "failed": failed}),
+            errors=[] if passed else [{"code": "geometry_validation_error", "message": message, "details": {}}],
+        )
+
     def execute_validate(self, parameters: dict[str, Any]) -> EngineResult:
         """Validate a PCB design: check nets, clearances, DRC rules."""
+        design_param = parameters.get("design")
+        if isinstance(design_param, dict):
+            return self._execute_design_validate(design_param)
+
         components = parameters.get("components", [])
         nets = parameters.get("nets", [])
         errors: list[str] = []
@@ -191,10 +300,7 @@ class PcbEngine(BaseEngine):
         if grid_mm <= 0 or step <= 0:
             raise PcbError("grid_mm and placement_step_mm must be positive")
 
-        netlist = parameters.get("netlist", {}) or {}
-        if not isinstance(netlist, dict):
-            raise PcbError("netlist must be an object keyed by component ref")
-
+        netlist = _netlist_parameter(parameters)
         components = _parse_components(netlist)
 
         # Generate outline rectangle
@@ -232,12 +338,51 @@ class PcbEngine(BaseEngine):
         fixed_refs = sorted(c["ref"] for c in components if c["fixed"])
         auto_refs = sorted(c["ref"] for c in components if not c["fixed"])
 
+        net_names = sorted(
+            {net for component in components for net in component["nets"]}
+        )
+        design = {
+            "board": {
+                "width_mm": width,
+                "height_mm": height,
+                "thickness_mm": thickness,
+                "origin_mm": {"x": 0.0, "y": 0.0},
+                "layers": [TOP_LAYER, BOTTOM_LAYER],
+            },
+            "components": placements,
+            "nets": [
+                {"id": index, "name": name, "pins": []}
+                for index, name in enumerate(net_names, start=1)
+            ],
+            "tracks": [],
+            "footprints": {},
+            "placements": [
+                {
+                    "ref": component["ref"],
+                    "x_mm": component["x_mm"],
+                    "y_mm": component["y_mm"],
+                    "rotation_deg": component["rotation_deg"],
+                    "layer": component["layer"],
+                }
+                for component in placements
+            ],
+            "rules": [
+                {
+                    "name": "default",
+                    "min_clearance_mm": clearance,
+                    "min_track_mm": track_width,
+                }
+            ],
+            "metadata": {},
+        }
+
         result = {
             "outline": outline,
             "board_width_mm": width,
             "board_height_mm": height,
             "board_thickness_mm": thickness,
             "components": placements,
+            "component_count": len(placements),
             "netlist_summary": {
                 ref: {"nets": list(netlist[ref].get("nets", []))}
                 for ref in sorted(netlist)
@@ -255,6 +400,7 @@ class PcbEngine(BaseEngine):
             },
             "placement_mode": {"fixed": fixed_refs, "auto": auto_refs},
             "design_checks": checks,
+            "design": design,
         }
 
         return EngineResult(
@@ -386,6 +532,34 @@ class PcbEngine(BaseEngine):
 
 
 # ----------------------------------------------------------- geometry ---
+
+
+def _netlist_parameter(parameters: dict[str, Any]) -> dict[str, Any]:
+    """Accept the native panel's ``components`` list or explicit netlist."""
+    explicit = parameters.get("netlist", {}) or {}
+    if not isinstance(explicit, dict):
+        raise PcbError("netlist must be an object keyed by component ref")
+    if explicit:
+        return explicit
+
+    components_param = parameters.get("components", []) or []
+    if not isinstance(components_param, list):
+        raise PcbError("components must be a list")
+    netlist: dict[str, Any] = {}
+    for index, item in enumerate(components_param, start=1):
+        if not isinstance(item, dict):
+            raise PcbError("components entries must be objects")
+        ref = str(item.get("ref") or f"U{index}")
+        part = str(item.get("part") or item.get("value") or item.get("footprint") or ref)
+        value = str(item.get("value") or part)
+        footprint = str(item.get("footprint") or item.get("part") or "")
+        netlist[ref] = {
+            "value": value,
+            "footprint": footprint,
+            "nets": list(item.get("nets") or []),
+            "parameters": dict(item.get("parameters") or {}),
+        }
+    return netlist
 
 
 def _effective_size(w: float, h: float, rotation_deg: float) -> tuple[float, float]:
@@ -570,6 +744,7 @@ def _place_components(
     placements = [
         {
             "ref": c["ref"],
+            "part": c["value"],
             "value": c["value"],
             "footprint": c["footprint"],
             "x_mm": round(c["x_mm"], 6),
@@ -577,6 +752,10 @@ def _place_components(
             "rotation_deg": c["rotation_deg"],
             "layer": c["layer"],
             "nets": list(c["nets"]),
+            # The native panel reads real pad geometry when Trinity.exe is
+            # present. The pure-Python placer has no pad map; an empty list
+            # is honest and keeps the component/pin contract shape.
+            "pins": [],
         }
         for c in components
     ]
