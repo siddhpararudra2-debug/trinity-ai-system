@@ -32,6 +32,7 @@ routes after it. The engine never calls one today.
 
 from __future__ import annotations
 
+import copy
 import heapq
 import math
 from typing import Any
@@ -430,64 +431,194 @@ class PcbEngine(BaseEngine):
     # -------------------------------------------------------- add_net ---
 
     def execute_add_net(self, parameters: dict[str, Any]) -> EngineResult:
-        """Add a netlist entry connecting component pins."""
-        ref = parameters.get("ref", "")
-        net_name = parameters.get("net_name", "")
-        pin = parameters.get("pin", "")
+        """Add a named net and attach existing component pins; return design."""
+        design = _copy_design(parameters, "add_net")
+        name = parameters.get("name") or parameters.get("net_name") or ""
+        if not isinstance(name, str) or not name.strip():
+            raise RequestValidationError("Net 'name' must be a non-empty string")
+        name = name.strip()
 
-        if not ref or not net_name:
-            raise RequestValidationError("add_net requires ref and net_name")
+        pins_raw = parameters.get("pins")
+        if pins_raw is None and parameters.get("pin"):
+            pins_raw = [parameters["pin"]]
+        if not isinstance(pins_raw, list) or not pins_raw:
+            raise RequestValidationError("Net 'pins' must be a non-empty array")
+        pins: list[str] = []
+        for pin_ref in pins_raw:
+            if not isinstance(pin_ref, str):
+                raise RequestValidationError("Net pins must be 'REF.NUM' strings")
+            pins.append(pin_ref)
 
-        # In a real system, this would modify the design netlist.
-        # Here we just validate and return success.
+        if len(set(pins)) != len(pins):
+            raise RequestValidationError(f"Duplicate pin in net '{name}'")
+        if name in _net_names(design):
+            raise RequestValidationError(f"duplicate net '{name}'")
+
+        known_pins, component_refs, components = _known_component_pins(design)
+        for pin_ref in pins:
+            ref, separator, number = pin_ref.partition(".")
+            if not separator or not ref or not number:
+                raise RequestValidationError(
+                    f"Malformed pin reference '{pin_ref}': expected 'REF.NUM'"
+                )
+            if pin_ref not in known_pins:
+                if ref not in component_refs:
+                    raise RequestValidationError(
+                        f"Net '{name}' references unknown component '{ref}'"
+                    )
+                raise RequestValidationError(
+                    f"Net '{name}' references unknown pin '{pin_ref}'"
+                )
+
+        nets = design.setdefault("nets", [])
+        if not isinstance(nets, list):
+            raise RequestValidationError("design.nets must be a list")
+        next_id = 1
+        for existing in nets:
+            if isinstance(existing, dict) and isinstance(existing.get("id"), int):
+                next_id = max(next_id, existing["id"] + 1)
+        net = {"id": next_id, "name": name, "pins": pins}
+        nets.append(net)
+
+        selected = set(pins)
+        for component in components:
+            ref = str(component.get("ref", ""))
+            component_pins = component.get("pins", [])
+            if not isinstance(component_pins, list):
+                continue
+            for pin in component_pins:
+                if not isinstance(pin, dict):
+                    continue
+                number = str(pin.get("number", ""))
+                if f"{ref}.{number}" in selected:
+                    pin["net"] = name
+
         return EngineResult(
             success=True,
             engine=self.name,
             operation="add_net",
-            result={
-                "ref": ref,
-                "net_name": net_name,
-                "pin": pin,
-                "status": "added",
-            },
+            result={"design": design, "net": net, "name": name, "pins": pins, "status": "added"},
         )
 
     # ------------------------------------------------------ add_track ---
 
     def execute_add_track(self, parameters: dict[str, Any]) -> EngineResult:
-        """Add a copper track between two pads."""
-        net_name = parameters.get("net_name", "")
-        start = parameters.get("start", {})
-        end = parameters.get("end", {})
+        """Add a copper track segment to ``design.tracks`` and return it."""
+        design = _copy_design(parameters, "add_track")
+        net_name = parameters.get("net") or parameters.get("net_name") or ""
+        if not isinstance(net_name, str):
+            raise RequestValidationError("Track 'net' must be a string")
+        if net_name and net_name not in _net_names(design):
+            raise RequestValidationError(f"Track references unknown net '{net_name}'")
 
-        if not net_name:
-            raise RequestValidationError("add_track requires net_name")
+        start = parameters.get("from") or parameters.get("from_mm") or parameters.get("start")
+        end = parameters.get("to") or parameters.get("to_mm") or parameters.get("end")
+        from_x, from_y = _track_point(start, "from")
+        to_x, to_y = _track_point(end, "to")
 
-        # Validate start/end have required fields
-        for point in [start, end]:
-            if not isinstance(point, dict):
-                raise RequestValidationError(
-                    "track endpoints must have x_mm and y_mm"
-                )
-            if "x_mm" not in point or "y_mm" not in point:
-                raise RequestValidationError(
-                    "track endpoints must have x_mm and y_mm"
-                )
+        try:
+            width = float(parameters.get("width_mm", DEFAULT_TRACK_WIDTH_MM))
+        except (TypeError, ValueError) as exc:
+            raise RequestValidationError("Track 'width_mm' must be positive") from exc
+        if not math.isfinite(width) or width <= 0:
+            raise RequestValidationError("Track 'width_mm' must be positive")
+
+        layer = parameters.get("layer", TOP_LAYER)
+        valid_layers = {TOP_LAYER, BOTTOM_LAYER}
+        if layer not in valid_layers:
+            raise RequestValidationError(
+                f"Track layer must be one of {sorted(valid_layers)}; got {layer!r}"
+            )
+
+        tracks = design.setdefault("tracks", [])
+        if not isinstance(tracks, list):
+            raise RequestValidationError("design.tracks must be a list")
+        from_mm = {"x": from_x, "y": from_y}
+        to_mm = {"x": to_x, "y": to_y}
+        track = {
+            "net": net_name,
+            "width_mm": width,
+            "layer": layer,
+            "from_mm": from_mm,
+            "to_mm": to_mm,
+        }
+        tracks.append(track)
 
         return EngineResult(
             success=True,
             engine=self.name,
             operation="add_track",
             result={
+                "design": design,
+                "track": track,
                 "net_name": net_name,
-                "start": start,
-                "end": end,
+                "start": {"x_mm": from_x, "y_mm": from_y},
+                "end": {"x_mm": to_x, "y_mm": to_y},
                 "status": "routed",
             },
         )
 
 
 # ----------------------------------------------------------- geometry ---
+
+
+def _copy_design(parameters: dict[str, Any], operation: str) -> dict[str, Any]:
+    design = parameters.get("design")
+    if not isinstance(design, dict):
+        raise RequestValidationError(f"{operation} requires a design object")
+    return copy.deepcopy(design)
+
+
+def _net_names(design: dict[str, Any]) -> set[str]:
+    nets = design.get("nets", [])
+    if not isinstance(nets, list):
+        raise RequestValidationError("design.nets must be a list")
+    names: set[str] = set()
+    for net in nets:
+        if isinstance(net, str):
+            names.add(net)
+        elif isinstance(net, dict) and isinstance(net.get("name"), str):
+            names.add(net["name"])
+    return names
+
+
+def _known_component_pins(
+    design: dict[str, Any],
+) -> tuple[set[str], set[str], list[dict[str, Any]]]:
+    components_raw = design.get("components", [])
+    if not isinstance(components_raw, list):
+        raise RequestValidationError("design.components must be a list")
+    components = [component for component in components_raw if isinstance(component, dict)]
+    known_pins: set[str] = set()
+    component_refs: set[str] = set()
+    for component in components:
+        ref = str(component.get("ref", ""))
+        component_refs.add(ref)
+        pins = component.get("pins", [])
+        if not isinstance(pins, list):
+            continue
+        for pin in pins:
+            if not isinstance(pin, dict):
+                continue
+            number = str(pin.get("number", ""))
+            if ref and number:
+                known_pins.add(f"{ref}.{number}")
+    return known_pins, component_refs, components
+
+
+def _track_point(point: Any, name: str) -> tuple[float, float]:
+    if not isinstance(point, dict):
+        raise RequestValidationError(f"Track '{name}' must be {{x, y}} in mm")
+    raw_x = point.get("x") if point.get("x") is not None else point.get("x_mm")
+    raw_y = point.get("y") if point.get("y") is not None else point.get("y_mm")
+    try:
+        x = float(raw_x)  # type: ignore[arg-type]
+        y = float(raw_y)  # type: ignore[arg-type]
+    except (TypeError, ValueError) as exc:
+        raise RequestValidationError(f"Track '{name}' coordinates must be finite") from exc
+    if not math.isfinite(x) or not math.isfinite(y):
+        raise RequestValidationError(f"Track '{name}' coordinates must be finite")
+    return x, y
 
 
 def _netlist_parameter(parameters: dict[str, Any]) -> dict[str, Any]:
