@@ -258,8 +258,8 @@ export default async function ProjectsPage() {
               <Link className="btn btn-primary" href="/designs/view">
                 Design record → verified report <span aria-hidden="true">↗</span>
               </Link>
-              <Link className="btn btn-ghost" href="/services">
-                Browse engines
+              <Link className="btn btn-ghost" href="/parts-and-fabs">
+                Parts &amp; fabs
               </Link>
             </div>
           </Reveal>
