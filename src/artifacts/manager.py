@@ -86,6 +86,27 @@ class ArtifactManager:
             checksum=row["checksum"],
         )
 
+    def list_all(self, limit: int = 200) -> list[dict]:
+        """Catalog every stored artifact, newest first, without hiding lineage."""
+        safe_limit = max(1, min(int(limit), 1000))
+        with get_connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM artifacts ORDER BY created_at DESC LIMIT ?",
+                (safe_limit,),
+            ).fetchall()
+        return [
+            {
+                "artifact_id": r["artifact_id"],
+                "job_id": r["job_id"],
+                "type": r["type"],
+                "path": r["path"],
+                "size_bytes": r["size_bytes"],
+                "checksum": r["checksum"],
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ]
+
     def list_for_job(self, job_id: str) -> list[ArtifactRef]:
         with get_connection() as conn:
             rows = conn.execute(

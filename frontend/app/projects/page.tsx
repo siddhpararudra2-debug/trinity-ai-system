@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Reveal from '@/components/sections/Reveal';
+import SavedProjects from '@/components/trinity/SavedProjects';
 
 /**
  * Artifacts and the part catalog, both read from the running backend rather
@@ -169,6 +170,8 @@ export default async function ProjectsPage() {
           )}
         </div>
       </section>
+
+      <SavedProjects />
 
       <section className="section-sm" aria-labelledby="flagship-title">
         <div className="container">

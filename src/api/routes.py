@@ -146,6 +146,11 @@ def get_job(job_id: str) -> JobOut:
     return job_manager.get(job_id)
 
 
+@router.get("/artifacts", response_model=list[dict[str, Any]])
+def list_artifacts(limit: int = Query(default=100, le=1000)) -> list[dict[str, Any]]:
+    return artifact_manager.list_all(limit=limit)
+
+
 @router.get("/artifacts/{artifact_id}")
 def download_artifact(
     artifact_id: str,
