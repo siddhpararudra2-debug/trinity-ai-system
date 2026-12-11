@@ -56,7 +56,7 @@ class Router:
             return {"status": "error", "result": None, "error": f"{type(exc).__name__}: {exc}"}
 
     def execute_complex(
-        self, nodes: list[dict[str, Any]]
+        self, nodes: list[dict[str, Any]], *, record_id: str | None = None
     ) -> dict[str, Any]:
         """Execute a DAG of engine operations (complex mode).
 
@@ -95,6 +95,7 @@ class Router:
         # Execute in topological order
         remaining: dict[str, Any] = {node.id: node for node in sorted_nodes}
         executed: list[Any] = []
+        job_results: list[dict[str, Any]] = []
 
         while remaining:
             ready = [
@@ -115,6 +116,17 @@ class Router:
                 node.status = "completed" if exec_result["status"] == "completed" else "failed"
                 executed.append(node)
                 del remaining[node.id]
+                result = exec_result.get("result") or {}
+                if isinstance(result, dict):
+                    job_results.append(
+                        {
+                            "engine": node.engine,
+                            "operation": node.operation,
+                            "success": bool(result.get("success")),
+                            "result": result.get("engine_result") or {},
+                            "artifacts": result.get("artifacts") or [],
+                        }
+                    )
 
         # Build results dict
         results: dict[str, Any] = {}
@@ -132,10 +144,14 @@ class Router:
                 # Find the error from the last execute_simple call
                 first_error = "node execution failed"  # simplified
 
+        from src.engines.crosscheck.record_builder import build_design_record
+
+        record = build_design_record(record_id or "workflow_record", job_results)
         return {
             "status": "completed" if all(n.status == "completed" for n in executed) else "partial",
             "results": results,
             "error": first_error,
+            "record": record.to_dict(),
         }
 
     def execute_plan(self, plan: dict[str, Any]) -> dict[str, Any]:
@@ -147,7 +163,9 @@ class Router:
         if not nodes:
             return {"status": "error", "result": None, "error": "Empty plan"}
 
-        return self.execute_complex(nodes)
+        return self.execute_complex(
+            nodes, record_id=str(plan.get("record_id") or "workflow_record")
+        )
 
     # ------------------------------------------------------------------
     # Helper: build a CAD workflow for common use-cases

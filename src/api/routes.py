@@ -191,6 +191,41 @@ def list_projects() -> ProjectsOut:
     )
 
 
+@router.post("/projects/from-engine-results", response_model=dict[str, Any])
+def project_from_engine_results(body: dict[str, Any]) -> dict[str, Any]:
+    """Build one DesignRecord from CAD/PCB/firmware job + artifact outputs.
+
+    Body fields: ``record_id``, ``jobs`` (EngineResult/JobManager/Router
+    shapes), and optional record-side ``holes``, ``connectors``,
+    ``enclosure``, ``bom``, ``power``, ``engine_checks`` sections. Set
+    ``save`` true to persist; otherwise the complete record is returned.
+    """
+    from src.engines.crosscheck.record_builder import build_design_record
+
+    record_id = str(body.get("record_id") or "").strip()
+    if not record_id:
+        raise HTTPException(status_code=400, detail="record_id is required")
+    jobs = body.get("jobs", [])
+    if not isinstance(jobs, list):
+        raise HTTPException(status_code=400, detail="jobs must be a list")
+    try:
+        record = build_design_record(
+            record_id,
+            jobs,
+            holes=body.get("holes"),
+            connectors=body.get("connectors"),
+            enclosure=body.get("enclosure"),
+            bom=body.get("bom"),
+            power=body.get("power"),
+            engine_checks=body.get("engine_checks"),
+        )
+        if body.get("save"):
+            save_record(record, snapshot=False)
+    except DesignRecordError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return record.to_dict()
+
+
 def _compute_record_status(record: DesignRecord) -> str:
     """Compute overall status for display.
 
