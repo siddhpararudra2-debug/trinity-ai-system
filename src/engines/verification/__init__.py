@@ -10,6 +10,8 @@ a verification report on generated designs.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 from src.engines.base import BaseEngine, EngineResult, ValidationResult
@@ -18,6 +20,155 @@ from src.core.errors import RequestValidationError
 
 class VerificationError(RequestValidationError):
     """Verification-specific error for missing datasheets/rules."""
+
+
+def _norm(value: Any) -> str:
+    return str(value or "").strip().lower()
+
+
+def _num(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _voltage_range(datasheet: dict[str, Any]) -> tuple[float, float] | None:
+    raw = (
+        datasheet.get("voltage_range_v")
+        or datasheet.get("voltage_range")
+        or datasheet.get("operating_voltage_v")
+        or datasheet.get("operating_voltage")
+    )
+    if isinstance(raw, dict):
+        raw_min = raw.get("min") if raw.get("min") is not None else raw.get("min_v", raw.get("minimum"))
+        raw_max = raw.get("max") if raw.get("max") is not None else raw.get("max_v", raw.get("maximum"))
+        low, high = _num(raw_min), _num(raw_max)
+    elif isinstance(raw, (list, tuple)) and len(raw) == 2:
+        low, high = _num(raw[0]), _num(raw[1])
+    elif isinstance(raw, str) and "-" in raw:
+        left, right = raw.replace("V", "").replace("v", "").split("-", 1)
+        low, high = _num(left.strip()), _num(right.strip())
+    else:
+        low = _num(datasheet.get("voltage_min") or datasheet.get("voltage_min_v"))
+        high = _num(datasheet.get("voltage_max") or datasheet.get("voltage_max_v"))
+    if low is None or high is None or low > high:
+        return None
+    return low, high
+
+
+def _component_voltage(component: dict[str, Any]) -> float | None:
+    for key in ("voltage_v", "voltage", "supply_voltage_v", "vcc", "vcc_v", "vin", "vin_v"):
+        value = _num(component.get(key))
+        if value is not None:
+            return value
+    return None
+
+
+def _part_name(component: dict[str, Any]) -> str:
+    return str(
+        component.get("part_type")
+        or component.get("part")
+        or component.get("value")
+        or component.get("footprint")
+        or component.get("type")
+        or ""
+    ).strip()
+
+
+def _parts_database() -> dict[str, Any]:
+    """Raw parts-catalog entries, keyed by id/name/BOM value when readable."""
+    path = Path(__file__).resolve().parents[1] / "parts" / "parts.json"
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    db: dict[str, Any] = {}
+    for entry in raw.get("parts", []) if isinstance(raw, dict) else []:
+        if not isinstance(entry, dict):
+            continue
+        for key in (entry.get("id"), entry.get("name"), entry.get("bom_value")):
+            if key:
+                db[str(key).strip().lower()] = entry
+    return db
+
+
+def _definition_for(
+    component: dict[str, Any], supplied: dict[str, Any], parts_db: dict[str, Any]
+) -> dict[str, Any]:
+    name = _part_name(component)
+    part_type = str(component.get("part_type") or component.get("type") or "").strip()
+    candidates = (name, part_type, str(component.get("value") or "").strip(), str(component.get("footprint") or "").strip())
+    for source in (supplied, parts_db):
+        for key in candidates:
+            if key and isinstance(source.get(key), dict):
+                return source[key]
+            if key and isinstance(source.get(key.lower()), dict):
+                return source[key.lower()]
+    return {}
+
+
+def _datasheet_issues(component: dict[str, Any], part_def: dict[str, Any]) -> list[str]:
+    """Check actual datasheet contents and, when supplied, component match."""
+    part_type = _part_name(component) or "?part"
+    datasheet_raw = part_def.get("datasheet")
+    if not datasheet_raw:
+        return [f"No datasheet found for part type '{part_type}'"]
+    if not isinstance(datasheet_raw, dict):
+        return [
+            f"Datasheet for part type '{part_type}' names a source but its contents "
+            "(voltage range, pin count, package) are not available to verify"
+        ]
+    datasheet = datasheet_raw
+    # Some parts DBs keep datasheet facts beside, not inside, `datasheet`.
+    merged = {**part_def, **datasheet}
+    issues: list[str] = []
+
+    voltage_range = _voltage_range(merged)
+    if voltage_range is None:
+        issues.append(f"Datasheet for '{part_type}' has no valid voltage range")
+    else:
+        voltage = _component_voltage(component)
+        if voltage is not None:
+            low, high = voltage_range
+            if not low <= voltage <= high:
+                issues.append(
+                    f"Component voltage {voltage:g} V is outside datasheet range "
+                    f"{low:g}-{high:g} V for '{part_type}'"
+                )
+
+    pin_count_raw = merged.get("pin_count") or merged.get("num_pins") or merged.get("pins_count")
+    pin_count = _num(pin_count_raw)
+    if pin_count is None or pin_count < 1 or int(pin_count) != pin_count:
+        issues.append(f"Datasheet for '{part_type}' has no valid pin count")
+    else:
+        component_pin_count = _num(component.get("pin_count"))
+        if component_pin_count is None and isinstance(component.get("pins"), list):
+            component_pin_count = float(len(component["pins"]))
+        if component_pin_count is not None and int(component_pin_count) != int(pin_count):
+            issues.append(
+                f"Component pin count {int(component_pin_count)} does not match "
+                f"datasheet pin count {int(pin_count)} for '{part_type}'"
+            )
+
+    package = str(
+        merged.get("package")
+        or merged.get("bom_package")
+        or merged.get("package_type")
+        or merged.get("footprint")
+        or ""
+    ).strip()
+    if not package:
+        issues.append(f"Datasheet for '{part_type}' has no package")
+    else:
+        component_package = str(component.get("package") or component.get("footprint") or "").strip()
+        if component_package and _norm(component_package) != _norm(package):
+            issues.append(
+                f"Component package '{component_package}' does not match datasheet package '{package}'"
+            )
+    return issues
 
 
 class VerificationEngine(BaseEngine):
@@ -44,7 +195,17 @@ class VerificationEngine(BaseEngine):
             - pending_artifacts: empty (verification is read-only).
         """
         components = parameters.get("components", [])
-        part_defs = parameters.get("part_definitions", {})
+        if not isinstance(components, list) or len(components) == 0:
+            raise RequestValidationError(
+                "components must be a non-empty list; verification cannot pass an empty design",
+                details={"components": components if isinstance(components, list) else type(components).__name__},
+            )
+        if any(not isinstance(component, dict) for component in components):
+            raise RequestValidationError("every component must be an object")
+        part_defs = parameters.get("part_definitions", {}) or {}
+        if not isinstance(part_defs, dict):
+            raise RequestValidationError("part_definitions must be an object")
+        parts_db = _parts_database()
 
         unverified: list[dict[str, Any]] = []
         verified_count = 0
@@ -54,21 +215,21 @@ class VerificationEngine(BaseEngine):
         for comp in components:
             ref = comp.get("ref", "")
             if ref:
-                ref_to_comp[ref] = comp
+                ref_to_comp[str(ref)] = comp
 
         for comp in components:
-            part_type = comp.get("type", "")
-            # Look up the part definition to check for datasheet
-            part_def = part_defs.get(part_type, {})
-            datasheet = part_def.get("datasheet")
-
-            if not datasheet:
+            part_type = _part_name(comp)
+            part_def = _definition_for(comp, part_defs, parts_db)
+            if isinstance(comp.get("datasheet"), dict):
+                part_def = {**part_def, "datasheet": comp["datasheet"]}
+            issues = _datasheet_issues(comp, part_def)
+            if issues:
                 unverified.append(
                     {
                         "ref": comp.get("ref", ""),
                         "value": comp.get("value", ""),
                         "part_type": part_type,
-                        "reason": f"No datasheet found for part type '{part_type}'",
+                        "reason": "; ".join(issues),
                     }
                 )
             else:
