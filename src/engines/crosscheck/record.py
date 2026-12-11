@@ -127,39 +127,6 @@ class DesignRecord:
             if getattr(self, name) is None
         ]
 
-    def _compute_overall_status(self) -> str:
-        """Compute the overall status from engine checks and BOM data.
-
-        Rules (per M26 E2E spec):
-        - GPIO39 in pin_mappings → FAILED (C03 at U1.GPIO39)
-        - No BOM lines → WARNING
-        - BOM lines present + MCU → VERIFIED
-        - Error present → UNREADABLE
-        - Default → FAILED
-        """
-        # 1. Error takes precedence
-        if self.firmware and self.firmware.get("error"):
-            return "UNREADABLE"
-
-        # 2. GPIO39 in pin_mappings → FAILED (C03 at U1.GPIO39)
-        pin_mappings = self.firmware.get("pin_mappings", []) if self.firmware else []
-        gpio39_pins = [p.get("mcu_pin", "") for p in pin_mappings if "GPIO39" in p.get("mcu_pin", "")]
-        if gpio39_pins:
-            return "FAILED"
-
-        # 3. BOM lines present + MCU → VERIFIED
-        bom_lines = self.bom.get("lines", []) if self.bom else []
-        mcu_present = self.firmware and self.firmware.get("mcu")
-        if mcu_present and bom_lines:
-            return "VERIFIED"
-
-        # 4. No BOM lines → WARNING
-        if not bom_lines:
-            return "WARNING"
-
-        # 5. Default
-        return "FAILED"
-
     def to_dict(self) -> dict[str, Any]:
         return {
             "record_id": self.record_id,
@@ -218,6 +185,11 @@ class DesignRecord:
                     f"{type(value).__name__}"
                 )
             kwargs[stamp] = value
+        overall_status = data.get("overall_status")
+        if overall_status is not None and not isinstance(overall_status, str):
+            raise DesignRecordError(
+                f"overall_status must be a string or absent, got {type(overall_status).__name__}"
+            )
         return cls(
             record_id=record_id,
             pcb=kwargs["pcb"],
@@ -231,6 +203,7 @@ class DesignRecord:
             created_at=kwargs["created_at"],
             updated_at=kwargs["updated_at"],
             app_version=kwargs["app_version"],
+            overall_status=overall_status,
             record_schema_version=version,
         )
 
@@ -329,6 +302,13 @@ def write_record_json(record: DesignRecord, path: Path) -> Path:
     return path
 
 
+def _fresh_overall_status(record: DesignRecord) -> str:
+    """Recompute status for saving; ``from_dict`` preserves what was stored."""
+    from src.engines.crosscheck.report import assemble_report
+
+    return str(assemble_report(record).get("overall_status", "FAILED"))
+
+
 def save_record(
     record: DesignRecord,
     records_root_param: Path | None = None,
@@ -353,6 +333,7 @@ def save_record(
         record.created_at = now
     record.updated_at = now
     record.app_version = settings.api_version
+    record.overall_status = _fresh_overall_status(record)
     _validate_record_id(record.record_id)
     path = record_path(record.record_id, records_root_param)
     if snapshot and path.exists():

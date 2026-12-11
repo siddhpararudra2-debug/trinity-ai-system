@@ -292,7 +292,7 @@ def test_e2e_fix_flow_seeded_c03():
             assert pb["can_apply"] is True
             assert pb["diff"]["fail_count"] >= 1
             assert any(p["check_id"] == "C03" for p in pb["patches"])
-            assert load_record(record_id).overall_status is None  # report is generated
+            assert load_record(record_id).overall_status == "FAILED"  # G11: stored status; reports are fresh
 
             # 3. Apply: before/after.
             patch = next(p for p in pb["patches"] if p["check_id"] == "C03")

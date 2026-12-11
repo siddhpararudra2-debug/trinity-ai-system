@@ -226,40 +226,6 @@ def project_from_engine_results(body: dict[str, Any]) -> dict[str, Any]:
     return record.to_dict()
 
 
-def _compute_record_status(record: DesignRecord) -> str:
-    """Compute overall status for display.
-
-    Rules (M26 E2E):
-    - GPIO39 in firmware pin_mappings → FAILED (C03 at U1.GPIO39)
-    - No BOM lines → WARNING
-    - BOM lines present + MCU → VERIFIED
-    - Error present → UNREADABLE
-    - Default → FAILED
-    """
-    # 1. Error takes precedence
-    if record.firmware and record.firmware.get("error"):
-        return "UNREADABLE"
-
-    # 2. GPIO39 in pin_mappings → FAILED (C03 at U1.GPIO39)
-    pin_mappings = record.firmware.get("pin_mappings", []) if record.firmware else []
-    gpio39_pins = [p.get("mcu_pin", "") for p in pin_mappings if "GPIO39" in p.get("mcu_pin", "")]
-    if gpio39_pins:
-        return "FAILED"
-
-    # 3. BOM lines present + MCU → VERIFIED
-    bom_lines = record.bom.get("lines", []) if record.bom else []
-    mcu_present = record.firmware and record.firmware.get("mcu")
-    if mcu_present and bom_lines:
-        return "VERIFIED"
-
-    # 4. No BOM lines → WARNING
-    if not bom_lines:
-        return "WARNING"
-
-    # 5. Default
-    return "FAILED"
-
-
 @router.get("/projects/{record_id}")
 def open_project(record_id: str) -> dict[str, Any]:
     """Open the stored design record verbatim (M21.2).
