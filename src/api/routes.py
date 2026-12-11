@@ -1522,9 +1522,9 @@ def fix_propose(
     - ``unfixed_ids``: list of check ids that still FAIL/WARN after patches
     - ``can_apply``: True when at least one patch applies
     """
-    from src.engines.crosscheck.fix import generate_patch
+    from src.engines.crosscheck.fix import FIX_RULES, NEEDS_MANUAL_CHANGE, generate_patch
     from src.engines.crosscheck.check import FAIL, WARN
-    from src.engines.crosscheck.report import assemble_report
+    from src.engines.crosscheck.report import FIX_HINTS, assemble_report
 
     try:
         rec = load_record(record_id)
@@ -1542,6 +1542,7 @@ def fix_propose(
     # Generate patch suggestions for every FAIL/WARN check
     patches: list[dict[str, Any]] = []
     unfixed_ids: list[str] = []
+    needs_manual_change: list[dict[str, Any]] = []
 
     for check in report["checks"]:
         if check["status"] not in (FAIL, WARN):
@@ -1551,8 +1552,26 @@ def fix_propose(
         if patch is not None:
             patches.append(patch)
         else:
-            # No rule for this check id; keep it unfixed
+            # No safe automatic change: keep verdict evidence + say why.
             unfixed_ids.append(cid)
+            rule = FIX_RULES.get(cid, {})
+            check_reason = str(check.get("reason", "check is not PASS"))
+            no_safe = str(
+                rule.get("no_safe_change_reason")
+                or "No registered deterministic safe automatic change can prove this check PASS."
+            )
+            needs_manual_change.append(
+                {
+                    "check_id": cid,
+                    "status": NEEDS_MANUAL_CHANGE,
+                    "reason": f"{check_reason} {no_safe}",
+                    "check_reason": check_reason,
+                    "meaning": str(rule.get("meaning") or FIX_HINTS.get(cid, "")),
+                    "safe_change": rule.get("safe_change"),
+                    "no_safe_change_reason": no_safe,
+                    "location": check.get("location", ""),
+                }
+            )
 
     # Build before-state diff summary
     diff_summary: dict[str, Any] = {
@@ -1563,6 +1582,7 @@ def fix_propose(
         "warn_count": sum(1 for c in report["checks"] if c["status"] == "WARN"),
         "snapshot_id": None,
         "patches": patches,
+        "needs_manual_change": needs_manual_change,
         "attempts": 0,
         "can_apply": len(patches) > 0,
     }
@@ -1573,6 +1593,7 @@ def fix_propose(
         "diff": diff_summary,
         "patches": patches,
         "unfixed_ids": unfixed_ids,
+        "needs_manual_change": needs_manual_change,
         "can_apply": len(patches) > 0,
     }
 

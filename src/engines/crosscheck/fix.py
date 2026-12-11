@@ -20,6 +20,7 @@ from copy import deepcopy
 from src.engines.crosscheck.check import (
     FAIL,
     WARN,
+    _check_c01,
     _check_c02,
     _check_c03,
     _check_c04,
@@ -31,7 +32,42 @@ from src.engines.crosscheck.check import (
 from src.engines.crosscheck.record import DesignRecord, DesignRecordError
 
 
+NEEDS_MANUAL_CHANGE = "needs manual change"
+
+# What each newly covered check means, what can safely be changed
+# automatically, and when no safe automatic change exists. `safe_change`
+# is repo-owned policy, never an instruction inferred from model output.
+FIX_RULES: dict[str, dict[str, str | bool | None]] = {
+    "C00": {
+        "meaning": "Every recorded engine check is VALIDATED or VERIFIED; FAILED, unfinished, malformed, or absent checks block the gate.",
+        "safe_change": None,
+        "no_safe_change_reason": "Engine checks must come from re-running the real artifact validation; record status cannot honestly be edited to PASS.",
+    },
+    "C01": {
+        "meaning": "Required sections pcb, firmware, holes, connectors, enclosure are present (non-null); other checks judge contents.",
+        "safe_change": "Insert empty scaffolding only for missing sections; never invent components, pins, nets, holes, enclosure geometry, or firmware.",
+        "no_safe_change_reason": "A malformed or partially populated section needs real design contents, not empty scaffolding.",
+        "automatic_patch": "add_empty_required_sections",
+    },
+    "C05": {
+        "meaning": "Every named firmware peripheral finds required counterpart pads/components on the board nets it uses.",
+        "safe_change": None,
+        "no_safe_change_reason": "A correct board counterpart needs the right component kind, pads, net connections, placement, and electrical intent; adding anything would invent hardware.",
+    },
+    "C06": {
+        "meaning": "Each board power net has exactly one declared rail class, power pads are classified, and the MCU rail class is carried on board.",
+        "safe_change": None,
+        "no_safe_change_reason": "Conflicting, missing, or incorrect voltage-domain classes cannot be inferred safely from field presence; choose the actual rail class.",
+    },
+    "C07": {
+        "meaning": "Each weighed rail has known rider draws within capacity; thresholds are PASS <=80%, WARN 80-100%, FAIL over budget.",
+        "safe_change": None,
+        "no_safe_change_reason": "Over-budget or unmetered rails need real current measurements or hardware changes; reducing invented draws, inventing draws, or inventing capacity would falsify evidence.",
+    },
+}
+
 FIXABLE_CHECK_IDS = [
+    "C01",
     "C02",
     "C03",
     "C04",
@@ -58,6 +94,8 @@ def generate_patch(record: DesignRecord, check_id: str) -> dict | None:
     if check_id not in FIXABLE_CHECK_IDS:
         return None
 
+    if check_id == "C01":
+        return _patch_c01(record)
     if check_id == "C02":
         return _patch_c02(record)
     if check_id == "C03":
@@ -74,6 +112,34 @@ def generate_patch(record: DesignRecord, check_id: str) -> dict | None:
         return _patch_c11(record)
 
     return None
+
+
+# ----- C01: required record sections are absent -----
+
+_EMPTY_REQUIRED_SECTIONS: dict[str, Any] = {
+    "pcb": {},
+    "firmware": {},
+    "holes": [],
+    "connectors": [],
+    "enclosure": {},
+}
+
+
+def _patch_c01(record: DesignRecord) -> dict | None:
+    """Add empty scaffolding for missing sections, never invent contents."""
+    missing = record.absent_required_sections()
+    if not missing:
+        return None
+    if any(getattr(record, name) is not None for name in missing):
+        # absent_required_sections means None today; stay conservative if it
+        # grows to include malformed-but-present sections later.
+        return None
+    return {
+        "check_id": "C01",
+        "op": "add_empty_required_sections",
+        "section": "record",
+        "missing_sections": missing,
+    }
 
 
 # ----- C02: firmware.mcu.model does not match board component -----
@@ -534,7 +600,9 @@ def apply_patch(record: DesignRecord, patch: dict) -> DesignRecord | None:
     from src.engines.crosscheck.check import FAIL
 
     patch_result = None
-    if check_id == "C02":
+    if check_id == "C01":
+        patch_result = _check_c01(record)
+    elif check_id == "C02":
         patch_result = _check_c02(record)
     elif check_id == "C03":
         patch_result = _check_c03(record)
@@ -580,6 +648,17 @@ def apply_patch(record: DesignRecord, patch: dict) -> DesignRecord | None:
 def _apply_patch_to_dict(record_dict: dict, patch: dict) -> bool:
     """Apply patch fields into the record dict returned by ``to_dict()``."""
     check_id = patch.get("check_id")
+
+    if check_id == "C01":
+        requested = patch.get("missing_sections") or list(_EMPTY_REQUIRED_SECTIONS)
+        if not isinstance(requested, list):
+            return False
+        for name in requested:
+            if name not in _EMPTY_REQUIRED_SECTIONS:
+                return False
+            if record_dict.get(name) is None:
+                record_dict[name] = deepcopy(_EMPTY_REQUIRED_SECTIONS[name])
+        return True
 
     if check_id == "C02":
         firmware = record_dict.get("firmware")
