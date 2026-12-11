@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { executeEngine, type TrinityResult } from '@/lib/api/trinity';
+import FixInspectExplain from '@/components/trinity/FixInspectExplain';
 
 const API = process.env.NEXT_PUBLIC_TRINITY_API_URL ?? 'http://localhost:8000/api';
 
@@ -238,6 +239,8 @@ export default function DesignRecordPage() {
             {checks.length === 0 && <p className="ws-empty">No checks loaded.</p>}
           </div>
         </section>
+
+        <FixInspectExplain recordId={recordId} />
 
         <section aria-labelledby="verified-report-title">
           <h2 id="verified-report-title">VERIFIED report</h2>
