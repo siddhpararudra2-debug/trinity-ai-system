@@ -1,308 +1,131 @@
-# LLM Integration Documentation (Item 8)
+# LLM Integration
 
-**Adapter**: `src.llm.adapters.LLMAdapter`
-**Base URL**: `TRINITY_MODEL_ENDPOINT` (full OpenAI-compatible
-`chat/completions` URL, e.g. `http://localhost:11434/v1/chat/completions`)
-**Model**: `TRINITY_MODEL_NAME`, falling back to `LLM_MODEL_NAME` (e.g. `local-model`)
+**Single adapter:** `src.llm.adapters.LLMAdapter`  
+**Process-wide instance:** `src.llm.adapters.get_adapter()`  
+**Route entry point:** `src.api.routes._local_llm()`, which returns only this adapter.
 
----
+All model calls use one provider-neutral interface:
 
-## Overview
-
-This module provides a single adapter that routes **all** LLM calls and marks every
-response with the `LLM-LINK:` identifier. The adapter can operate in two modes:
-
-| Mode | Env Var | Behavior |
-|------|---------|----------|
-| **Mock** | `LLM_MOCK=1` | Returns canned JSON responses without network calls. Useful for development and testing. |
-| **Real** | (default) | Routes through `LocalClient` to an OpenAI-compatible endpoint. |
-
-Every LLM-generated string that passes through this adapter is prefixed/identified
-with the `LLM-LINK:` marker, allowing the system to distinguish LLM output from
-other sources.
-
----
-
-## API Reference
-
-### `LLMAdapter.chat_completion(messages, **kwargs)`
-
-Send a chat completion request through the adapter.
-
-**Args:**
-- `messages`: `List[dict[str, str]]` — List of message dicts with `'role'` and `'content'`.
-- `**kwargs`: Additional parameters (e.g. `temperature`, `top_p`, `max_tokens`).
-
-**Returns:**
-```json
-{
-  "content": "LLM-LINK: <generated text>",
-  "model": "<model_name>"
-}
-```
-
-**Example:**
 ```python
-from src.llm import chat
-
-response = chat([
-    {"role": "system", "content": "You are Trinity AI."},
-    {"role": "user", "content": "Design a quadcopter frame."},
-])
-# Returns: {"content": "LLM-LINK: I can help you design a quadcopter frame...", "model": "local-model"}
+adapter.generate(prompt, system=None, **kwargs) -> str
+adapter.stream(prompt, system=None, **kwargs)
+adapter.tool_call(request) -> {"engine", "operation", "parameters"}
+adapter.chat_completion(messages, **kwargs)
+adapter.chat_completion_stream(messages, **kwargs)
 ```
 
----
+Routes and agents do not construct `LocalClient`, `OpenAIClient`, or `ClaudeClient`.
+Concrete providers implement the repo-internal `generate`, `stream`, `tool_call`
+surface; the adapter renders system + user messages into one prompt.
 
-### `LLMAdapter.chat_completion_stream(messages, **kwargs)`
+## Providers
 
-Stream a chat completion response.
+`_build_client()` constructs **one** client per adapter:
 
-**Yields:**
-- Chunks of text marked with `LLM-LINK:`.
+- **`local`:** `src.llm.local_client.LocalClient`, an OpenAI-compatible
+  chat-completions endpoint. No API key is required unless the gateway needs one.
+- **`openai`:** `src.llm.openai_client.OpenAIClient`, requiring `OPENAI_API_KEY`.
+- **`claude` / `anthropic`:** `src.llm.claude_client.ClaudeClient`, requiring
+  `ANTHROPIC_API_KEY`. `claude` is normalized to `anthropic`.
 
-**Example:**
+### Provider selection
+
+Selection precedence:
+
+1. Constructor `provider=`
+2. `LLM_PROVIDER`
+3. `TRINITY_MODEL_PROVIDER`
+4. `MODEL_PROVIDER`
+5. `config/model_config.yaml` `default_provider`
+6. `local`
+
+Accepted provider names: `local`, `openai`, `claude`, `anthropic`. Unknown
+providers fail clearly. **Changing `default_provider` in `config/model_config.yaml`
+or `LLM_PROVIDER` changes which client `_build_client()` constructs.** The shipped
+config currently selects `openai`; no live provider credentials are included.
+
+## Environment
+
+### Shared / local
+
+| Variable | Purpose |
+|---|---|
+| `LLM_PROVIDER` | Provider override: `local`, `openai`, `claude`, `anthropic`. |
+| `TRINITY_MODEL_PROVIDER` | Alternate provider override. |
+| `MODEL_PROVIDER` | Alternate provider override. |
+| `TRINITY_MODEL_ENDPOINT` | Full local OpenAI-compatible `chat/completions` URL. |
+| `LLM_BASE_URL` | Fallback local OpenAI-compatible URL when `TRINITY_MODEL_ENDPOINT` is unset. |
+| `TRINITY_MODEL_NAME` | Local model ID; takes precedence over `LLM_MODEL_NAME`. |
+| `LLM_MODEL_NAME` | Local model ID fallback. |
+| `TRINITY_MODEL_API_KEY` | Optional local gateway bearer token. |
+| `LLM_MODEL_NAME` | Adapter display name fallback; `local-model` default. |
+
+### OpenAI
+
+- `OPENAI_API_KEY`
+- `OPENAI_MODEL` (falls back to `providers.openai.model_id`, `gpt-4o-mini`)
+- `providers.openai.max_tokens`, `temperature`, `top_p` in `config/model_config.yaml`
+- Constructor `model=` / adapter `model_name=` overrides model selection where accepted.
+
+### Claude
+
+- `ANTHROPIC_API_KEY`
+- `ANTHROPIC_MODEL` (falls back to `providers.anthropic.model_id`)
+- `providers.anthropic.max_tokens`, `temperature`, `top_p`
+- `ClaudeClient` uses the Anthropic Messages API.
+
+## Plan validation
+
+`src.intelligence.plan.validate_plan(plan)` validates:
+
+- Non-empty bounded node list, unique ids, `id`, `engine`, `operation`, object
+  `parameters`, string `dependencies`, no unknown/cyclic/missing dependencies.
+- **`engine` exists in `src.engines.registry.registry`.**
+- **`operation` is in that engine's `capabilities`.**
+- DAG is topologically ordered for `POST /api/workflows/execute`.
+
+Unknown engines and operations are rejected before execution; no canned plan is
+returned. The plan prompt's roster is generated from the live registry.
+
+## `chat_completion`
+
 ```python
-for chunk in chat_stream([{"role": "user", "content": "Tell me about Trinity"}]):
-    print(chunk, end="")
+response = adapter.chat_completion(
+    [{"role": "system", "content": "You are Trinity AI."},
+     {"role": "user", "content": "Design a quadcopter frame."}]
+)
+# {"content": "LLM-LINK: <real model output>", "model": ...}
 ```
 
----
+- `llm_link_mark(text)` adds `LLM-LINK:` to `chat_completion` output.
+- `unlink_mark(text)` removes it.
+- `chat_completion_stream` yields provider chunks; consumers needing JSON
+  (for example `/api/intelligence/stream-plan`) receive raw chunks.
 
-### `llm_link_mark(text)` / `unlink_mark(text)`
+The stream-plan route uses `adapter.stream(..., system=build_plan_system_prompt())`
+and `validate_plan`. Model output must contain one JSON object matching the plan
+contract. Provider errors and invalid plans are honest error events; no prose is
+executed.
 
-Utility functions to add/remove the `LLM-LINK:` marker.
+## No canned / mock output
 
-- `llm_link_mark("hello")` → `"LLM-LINK: hello"`
-- `unlink_mark("LLM-LINK: hello")` → `"hello"`
+There is **no production canned-response path**. `LLM_MOCK` is not read.
+Constructing `LLMAdapter(mock=True)` raises `CapabilityUnavailableError`.
+Tests inject an explicit recording/scripted `client`; canned text lives only in
+tests, never in `src`.
 
----
+No model is called for the deterministic `/api/requirements/execute` router.
+The stream-plan **`deterministic_router` fallback** runs a real deterministic
+engine call and is explicitly labeled `source="deterministic_router"`; it is not
+a fake model response. Without provider configuration `available()` is false,
+and real provider calls fail truthfully rather than inventing output.
 
-## Integration Points
+## Example
 
-All LLM-mediated operations in Trinity should go through the adapter. Below is
-the complete list of integration points, their input formats, and expected output
-formats.
+```python
+from src.llm import get_adapter
 
-### 1. Design Planning
-
-**Purpose**: Generate a multi-step plan for CAD → PCB → firmware → verification.
-
-**Input**:
-```json
-{
-  "messages": [
-    {"role": "system", "content": "You are Trinity AI, a full-stack EDA assistant."},
-    {"role": "user", "content": "I want to design an enclosure with a lid for a 50mm x 40mm PCB."}
-  ]
-}
+adapter = get_adapter()
+if adapter.available():
+    text = adapter.generate("Summarize this design", system="Be concise.")
 ```
-
-**Output**:
-```json
-{
-  "content": "LLM-LINK: I'll help you design an enclosure with a lid...",
-  "model": "local-model"
-}
-```
-
----
-
-### 2. CAD Operation
-
-**Purpose**: Request a CAD generation or operation.
-
-**Input**:
-```json
-{
-  "messages": [
-    {"role": "user", "content": "Generate a quadcopter frame with 4 arms."}
-  ]
-}
-```
-
-**Output**:
-```json
-{
-  "content": "LLM-LINK: I'll generate a quadcopter frame with 4 arms...",
-  "model": "local-model"
-}
-```
-
----
-
-### 3. PCB Operation
-
-**Purpose**: Request a PCB generation or verification.
-
-**Input**:
-```json
-{
-  "messages": [
-    {"role": "user", "content": "Create a 50mm x 40mm board with ESP32 and capacitors."}
-  ]
-}
-```
-
-**Output**:
-```json
-{
-  "content": "LLM-LINK: I'll create a 50mm x 40mm board with ESP32...",
-  "model": "local-model"
-}
-```
-
----
-
-### 4. Firmware Generation
-
-**Purpose**: Generate firmware source code for the selected MCU.
-
-**Input**:
-```json
-{
-  "messages": [
-    {"role": "user", "content": "Generate firmware for ESP32-WROOM-32 with UART and SPI."}
-  ]
-}
-```
-
-**Output**:
-```json
-{
-  "content": "LLM-LINK: I'll generate firmware for ESP32-WROOM-32 with UART and SPI...",
-  "model": "local-model"
-}
-```
-
----
-
-### 5. Verification Report
-
-**Purpose**: Request a verification/unverified report for a design.
-
-**Input**:
-```json
-{
-  "messages": [
-    {"role": "user", "content": "Verify this design and report any issues."}
-  ]
-}
-```
-
-**Output**:
-```json
-{
-  "content": "LLM-LINK: Based on the datasheets available...",
-  "model": "local-model"
-}
-```
-
----
-
-### 6. Export Guidance
-
-**Purpose**: Ask which export formats are available and how to use them.
-
-**Input**:
-```json
-{
-  "messages": [
-    {"role": "user", "content": "How do I export Gerber files and BOM CSV?"}
-  ]
-}
-```
-
-**Output**:
-```json
-{
-  "content": "LLM-LINK: Trinity can export STL/STEP for CAD, Gerber for PCB, BOM CSV for purchasing, and firmware source code for compilation.",
-  "model": "local-model"
-}
-```
-
----
-
-### 7. Literature RAG Query
-
-**Purpose**: Query the literature RAG pipeline for design information.
-
-**Input**:
-```json
-{
-  "messages": [
-    {"role": "user", "content": "What does Trinity use for local embeddings?"}
-  ]
-}
-```
-
-**Output**:
-```json
-{
-  "content": "LLM-LINK: Trinity uses a hash-based embedding model (controlled by EMBEDDING_MODEL in .env.dummy) with a local vector store. The same text always maps to the same vector.",
-  "model": "local-model"
-}
-```
-
----
-
-## Mock Mode (Development & Testing)
-
-Set `LLM_MOCK=1` in `.env.dummy` to enable mock mode. In this mode, the adapter
-returns canned responses based on keyword matching in the user message. No network
-calls are made.
-
-**To enable**: `LLM_MOCK=1`
-
-**Canned responses** are triggered by keywords in the user message:
-- `plan` / `design` → Design planning response
-- `cad` → CAD operation response
-- `pcb` / `board` → PCB operation response
-- `firmware` / `code` → Firmware generation response
-- `verify` / `check` → Verification report response
-- `export` / `download` → Export guidance response
-- `bom` / `bill` / `parts` → BOM generation response
-- `question` / `info` → General information response
-
----
-
-## Configuration (.env.dummy)
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `TRINITY_MODEL_ENDPOINT` | `` (unset → refuse) | Full OpenAI-compatible `chat/completions` URL. This is the endpoint the client actually reads. |
-| `TRINITY_MODEL_NAME` | `local-model` | Model ID sent to the endpoint (takes precedence over `LLM_MODEL_NAME`). |
-| `LLM_MODEL_NAME` | `local-model` | Fallback model ID used by the adapter when `TRINITY_MODEL_NAME` is unset. |
-| `LLM_MOCK` | `0` | `1` to enable mock mode, `0` for the real endpoint. |
-| `TRINITY_MODEL_API_KEY` | `` | Optional bearer token for gateways that demand one. |
-| `LLM_BASE_URL` | `http://localhost:11434/v1/chat/completions` | Present in `.env.dummy`, but **not read by the client**; set `TRINITY_MODEL_ENDPOINT` instead. |
-| `LLM_API_KEY` | `dummy-key-for-adapter-only` | Present in `.env.dummy`, but **not read by the client**; set `TRINITY_MODEL_API_KEY` instead. |
-
----
-
-## Migration Path: Real LLM → Mock
-
-1. **Set `LLM_MOCK=1`** in `.env.dummy` to start with mock responses.
-2. **Implement canned responses** for each integration point (already provided).
-3. **Replace mock with real client** by setting `LLM_MOCK=0` and configuring `TRINITY_MODEL_ENDPOINT` / `TRINITY_MODEL_NAME`.
-4. **Zero code changes** needed — the adapter automatically switches modes.
-
----
-
-## Testing
-
-```bash
-# Enable mock mode
-set LLM_MOCK=1
-
-# Test the adapter
-python -c "
-from src.llm import chat
-resp = chat([{'role': 'user', 'content': 'Design a PCB board'}])
-print(resp['content'][:60])
-# Should output: LLM-LINK: I'll create a...
-"
-```
-
----
-*Maintain this document by hand: update it whenever a new integration point is added or the adapter API changes. `llm_link_mark` / `unlink_mark` live in `src.llm.adapters`; the package `__init__` exports `LLMAdapter`, `get_adapter`, `chat`, `chat_stream`, `LocalClient`, and `ModelProvider`.*

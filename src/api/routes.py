@@ -61,7 +61,7 @@ from src.engines.crosscheck.snapshots import (
 from src.engines.registry import registry
 from src.intelligence.router import parse_requirement
 from src.jobs.manager import job_manager
-from src.llm.local_client import LocalClient
+from src.llm.adapters import LLMAdapter, get_adapter
 from src.models.schemas import (
     AgentRunRequest,
     ArtifactOut,
@@ -973,9 +973,9 @@ async def execute_requirement(req: RequirementRequest) -> dict:
 # ------------------------------------------------- Stage 4: intelligence ---
 
 
-def _local_llm() -> LocalClient:
-    """The keyless seam to the user's own (OpenAI-compatible) LLM."""
-    return LocalClient()
+def _local_llm() -> LLMAdapter:
+    """The one provider-neutral LLM adapter used by every route."""
+    return get_adapter()
 
 
 async def _execute_tool(

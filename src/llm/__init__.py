@@ -4,8 +4,9 @@ LocalClient is the keyless seam for a self-hosted OpenAI-compatible model
 (TRINITY_MODEL_ENDPOINT / TRINITY_MODEL_NAME) — the provider of choice when
 the user's own LLM is connected.
 
-The LLM adapter (Item 8) marks every call with "LLM-LINK:" and supports
-mock mode via LLM_MOCK=1 for development without a real model endpoint.
+The LLM adapter (Item 8) marks completion output with "LLM-LINK:" and
+routes local, OpenAI, and Claude providers through one interface. No canned
+mock mode is loaded in production; tests inject explicit test clients.
 
 From this package you can import:
 - LLMAdapter, get_adapter, chat, chat_stream from src.llm.adapters

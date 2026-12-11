@@ -24,6 +24,8 @@ import json
 from typing import Any
 
 from src.agents.loop import _first_json_object
+from src.core.errors import TrinityError
+from src.engines.registry import registry
 from src.workflows.dag import WorkflowNode, ordered as ordered_nodes
 
 # A plan is a proposal over real engine calls; a bounded list keeps one
@@ -147,6 +149,26 @@ def validate_plan(plan: dict[str, Any]) -> list[WorkflowNode]:
                 dependencies=list(dependencies),
             )
         )
+
+    # Registry validation: every proposed step must name a real engine + op.
+    if not registry.list():
+        from src.engines.registry import bootstrap_engines
+
+        bootstrap_engines()
+    for node in nodes:
+        try:
+            engine = registry.get(node.engine)
+        except TrinityError as exc:
+            raise PlanError(
+                f"node '{node.id}': unknown engine '{node.engine}'; "
+                f"available engines: {sorted(entry['name'] for entry in registry.list())}"
+            ) from exc
+        capabilities = {str(capability) for capability in engine.capabilities}
+        if node.operation not in capabilities:
+            raise PlanError(
+                f"node '{node.id}': unknown operation '{node.operation}' "
+                f"for engine '{node.engine}'; available operations: {sorted(capabilities)}"
+            )
 
     declared = seen
     for node in nodes:
