@@ -62,6 +62,7 @@ from src.engines.registry import registry
 from src.intelligence.router import parse_requirement
 from src.jobs.manager import job_manager
 from src.llm.adapters import LLMAdapter, get_adapter
+from src.rag import RagPipeline
 from src.models.schemas import (
     AgentRunRequest,
     ArtifactOut,
@@ -973,6 +974,18 @@ async def execute_requirement(req: RequirementRequest) -> dict:
 # ------------------------------------------------- Stage 4: intelligence ---
 
 
+# Literature RAG routes are backed by the real in-memory RagPipeline.
+_literature_rag = RagPipeline()
+
+
+def _rag_mode_label(mode: str, fallback: bool) -> str:
+    if mode == "hash":
+        return "hash fallback"
+    if fallback:
+        return f"{mode} fallback"
+    return mode
+
+
 def _local_llm() -> LLMAdapter:
     """The one provider-neutral LLM adapter used by every route."""
     return get_adapter()
@@ -982,6 +995,72 @@ async def _execute_tool(
     engine: str, operation: str, parameters: dict[str, Any]
 ) -> dict[str, Any]:
     return await asyncio.to_thread(job_manager.run_sync, engine, operation, parameters)
+
+
+@router.post("/rag/ingest")
+@router.post("/literature/ingest")
+async def literature_rag_ingest(body: dict[str, Any]) -> dict[str, Any]:
+    """Ingest documents into `RagPipeline`; label embedding vs hash fallback."""
+    raw_documents = body.get("documents", body.get("docs", body.get("chunks")))
+    if not isinstance(raw_documents, list) or not raw_documents:
+        raise RequestValidationError("documents must be a non-empty list")
+    documents: list[dict[str, Any]] = []
+    for index, document in enumerate(raw_documents):
+        if not isinstance(document, dict):
+            raise RequestValidationError(f"documents[{index}] must be an object")
+        doc_id = str(document.get("id") or document.get("doc_id") or "").strip()
+        text = str(document.get("text") or document.get("content") or document.get("passage") or "").strip()
+        if not doc_id:
+            raise RequestValidationError(f"documents[{index}].id is required")
+        if not text:
+            raise RequestValidationError(f"documents[{index}].text is required")
+        documents.append(
+            {
+                **document,
+                "id": doc_id,
+                "text": text,
+                "source": document.get("source", document.get("title", "unknown")),
+                "page": document.get("page", document.get("page_number", "?")),
+            }
+        )
+
+    _literature_rag.ingest(documents)
+    mode = _literature_rag.mode
+    fallback = mode != "embedding"
+    return {
+        "ingested": len(documents),
+        "document_count": len(_literature_rag._documents),
+        "mode": mode,
+        "fallback": fallback,
+        "fallback_label": _rag_mode_label(mode, fallback),
+        "hash_fallback": mode == "hash",
+    }
+
+
+@router.post("/rag/query")
+@router.post("/literature/query")
+async def literature_rag_query(body: dict[str, Any]) -> dict[str, Any]:
+    """Query `RagPipeline`; responses always state embedding/fallback mode."""
+    query = str(body.get("query") or body.get("question") or body.get("text") or "").strip()
+    if not query:
+        raise RequestValidationError("query is required")
+    try:
+        k = int(body.get("k", body.get("top_k", 5)))
+    except (TypeError, ValueError) as exc:
+        raise RequestValidationError("k must be a positive integer") from exc
+    if k < 1:
+        raise RequestValidationError("k must be a positive integer")
+
+    answer = _literature_rag.answer(query, k=k)
+    mode = str(answer.get("mode", _literature_rag.mode))
+    fallback = bool(answer.get("fallback", mode != "embedding"))
+    return {
+        **answer,
+        "mode": mode,
+        "fallback": fallback,
+        "fallback_label": _rag_mode_label(mode, fallback),
+        "hash_fallback": mode == "hash",
+    }
 
 
 @router.post("/intelligence/stream-plan")

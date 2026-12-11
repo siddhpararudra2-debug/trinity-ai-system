@@ -107,6 +107,28 @@ and `validate_plan`. Model output must contain one JSON object matching the plan
 contract. Provider errors and invalid plans are honest error events; no prose is
 executed.
 
+## Literature RAG extra
+
+`POST /api/rag/ingest` and `POST /api/rag/query` (aliases:
+`/api/literature/ingest`, `/api/literature/query`) use
+`src.rag.RagPipeline`. Ingest accepts `documents[]` with `id`, `text`, optional
+`source`, `page`, `chapter`, `title`, `page_number`; query accepts `query` +
+`k`. Responses report `mode` (`embedding`, `hash`, or `keyword`), `fallback`,
+`fallback_label`, `hash_fallback`, `not_found`, and `sources`. **Hash fallback
+is labeled `hash fallback`, never presented as real embedding.**
+
+The optional **`[rag]`** extra installs `sentence-transformers` + `fastembed`
+(embedding model `all-MiniLM-L6-v2` by default):
+
+```bash
+pip install ".[rag]"
+```
+
+Without `[rag]`, or without locally cached model files, `RagPipeline` uses the
+deterministic hashed n-gram `hash` embedding; no query-time network download is
+made. `EMBEDDING_MODEL_NAME`, `EMBEDDING_CACHE_DIR`, `TRINITY_USE_EMBEDDINGS`
+configure embedding selection where supported.
+
 ## No canned / mock output
 
 There is **no production canned-response path**. `LLM_MOCK` is not read.
