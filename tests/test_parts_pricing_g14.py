@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import csv
+import io
 import json
 from pathlib import Path
 
+from fastapi.testclient import TestClient
+
 from src.api.routes import _priced_bom_total
+from src.engines.crosscheck.fixtures import _record
 from src.engines.parts.catalog import PartsCatalog, PriceBook
+from src.main import app
 from tools.parts.import_prices import main as import_prices_main
 
 
@@ -144,3 +149,57 @@ def test_maintained_csv_source_exists_and_covers_catalog_ids_without_inventing_p
     assert all(row["source"].strip() for row in rows)
     # Source is maintained, but no prices are invented in the repo.
     assert any(row["price_inr"].strip() == "" for row in rows)
+
+
+def test_reference_bom_price_and_total_with_verified_price_source(monkeypatch) -> None:
+    record = _record("g14_reference")
+    record.bom = {
+        "lines": [
+            {"ref": "R1", "part": "", "value": "10k", "quantity": 2, "package": "R_0805"},
+            {"ref": "R2", "part": "", "value": "1k", "quantity": 1, "package": "R_0805"},
+        ]
+    }
+    catalog = PartsCatalog(
+        [
+            {
+                "id": "p-r-001",
+                "name": "10k resistor",
+                "category": "passive",
+                "price_inr": 12.5,
+                "last_updated_on": "2026-12-11",
+                "bom_value": "10k",
+                "bom_package": "R_0805",
+                "source": "verified distributor listing",
+                "price_note": "checked",
+            },
+            {
+                "id": "p-r-002",
+                "name": "1k resistor",
+                "category": "passive",
+                "price_inr": None,
+                "last_updated_on": "2026-12-11",
+                "bom_value": "1k",
+                "bom_package": "R_0805",
+                "source": "no verified price",
+                "price_note": "Unpriced",
+            },
+        ]
+    )
+    import src.engines.parts.catalog as catalog_module
+    import src.engines.crosscheck.record as record_module
+
+    monkeypatch.setattr(catalog_module, "load_parts", lambda: catalog)
+    monkeypatch.setattr(record_module, "load_record", lambda _record_id: record)
+
+    with TestClient(app) as client:
+        response = client.get("/api/projects/g14_reference/bom-priced.csv")
+    assert response.status_code == 200, response.text
+    rows = list(csv.reader(io.StringIO(response.text)))
+    header = rows[0]
+    price_col = header.index("price_inr")
+    by_ref = {row[0]: row for row in rows[1:]}
+    assert by_ref["R1"][price_col] == "12.5"
+    assert by_ref["R2"][price_col] == "no price"
+    assert by_ref["R2"][price_col] != ""
+    assert response.headers["X-Total-Price-Inr"] == "25.0"
+    assert response.headers["X-Unpriced-Count"] == "1"
