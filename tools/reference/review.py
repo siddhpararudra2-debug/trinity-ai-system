@@ -1,118 +1,155 @@
 #!/usr/bin/env python
-"""
-tools/reference/review.py
+"""Reference-library candidate review CLI.
 
-CLI tool for managing the reference library candidate review process.
+Real on-disk layout::
 
-Features:
-- List candidates waiting for review
-- Promote a candidate into the library (moves from candidates/ to library/)
-- Demote a library design back to candidate status
-- List library designs with tags and status
-- Search designs by tag vocabulary
+    data/reference/library/<id>/record.json + meta.json
+    data/reference/candidates/<id>/record.json + meta.json
+
+Promotion always runs :func:`src.engines.crosscheck.library.qualify`; a
+failing design is refused. Corrections are appended to ``user_corrections``
+and matching reads corrected tags when present.
 """
+
+from __future__ import annotations
+
 import argparse
-import json
 import sys
 from pathlib import Path
 
-# Add the project root to the path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from src.engines.crosscheck import library  # noqa: E402
+from src.engines.crosscheck.record import DesignRecordError  # noqa: E402
 
 
+def _print_candidates(candidates_path: Path) -> None:
+    print("Candidates waiting for review:")
+    if not candidates_path.exists():
+        print("  No candidates directory found")
+        return
+    found = False
+    for directory in sorted(candidates_path.iterdir()):
+        if not directory.is_dir() or not (directory / "record.json").exists():
+            continue
+        found = True
+        qualified = library.qualify(directory.name)
+        print(f"  {directory.name}: qualified={qualified}")
+    if not found:
+        print("  No candidates found")
 
-def main():
+
+def _print_library(library_path: Path) -> None:
+    print("Library designs:")
+    if not library_path.exists():
+        print("  No library directory found")
+        return
+    designs = library.library_designs()
+    if not designs:
+        print("  No designs found")
+    for design in designs:
+        meta = design.get("meta", {})
+        tags = meta.get("corrected_tags") or meta.get("tags", [])
+        print(
+            f"  {design['design_id']}: status={design['overall_status']}, "
+            f"tags={tags}"
+        )
+
+
+def _search(library_path: Path, tag: str) -> None:
+    if library_path.exists():
+        library.LIBRARY_ROOT = library_path
+    print(f"Designs matching tag '{tag}':")
+    matches = library.matching_names([tag.strip().lower()], limit=100)
+    if not matches:
+        print("  No designs found with that tag")
+    for design_id in matches:
+        print(f"  {design_id}")
+
+
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Reference library review tool")
-    subparsers = parser.add_subparsers(dest='command', help='Available commands')
-    
-    # List candidates
-    list_cand_parser = subparsers.add_parser('list-candidates', help='List candidates waiting for review')
-    list_cand_parser.add_argument('--path', default='data/reference/candidates', help='Candidates directory path')
-    
-    # Promote candidate
-    promote_parser = subparsers.add_parser('promote', help='Promote a candidate into the library')
-    promote_parser.add_argument('candidate_id', help='Candidate ID to promote')
-    promote_parser.add_argument('--path', default='data/reference', help='Reference directory path')
-    
-    # List library designs
-    list_lib_parser = subparsers.add_parser('list', help='List library designs')
-    list_lib_parser.add_argument('--path', default='data/reference/library', help='Library directory path')
-    
-    # Search by tag
-    search_parser = subparsers.add_parser('search', help='Search designs by tag')
-    search_parser.add_argument('tag', help='Tag to search for')
-    search_parser.add_argument('--path', default='data/reference/library', help='Library directory path')
-    
-    args = parser.parse_args()
-    
-    if args.command == 'list-candidates':
-        print("Candidates waiting for review:")
-        candidates_path = Path(args.path)
-        if candidates_path.exists():
-            for f in sorted(candidates_path.glob('*.json')):
-                with open(f) as fh:
-                    data = json.load(fh)
-                print(f"  {f.stem}: {data.get('design_id', 'unknown')}")
-        else:
-            print("  No candidates directory found")
-    
-    elif args.command == 'promote':
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    list_candidates = subparsers.add_parser("list-candidates", help="List candidates waiting for review")
+    list_candidates.add_argument("--path", default=None, help="Candidates directory")
+
+    promote = subparsers.add_parser("promote", help="Qualify + promote a candidate")
+    promote.add_argument("candidate_id")
+    promote.add_argument("--path", default=None, help="Reference directory containing candidates/ and library/")
+
+    list_library = subparsers.add_parser("list", help="List library designs")
+    list_library.add_argument("--path", default=None, help="Library directory")
+
+    search = subparsers.add_parser("search", help="Search designs by tag")
+    search.add_argument("tag")
+    search.add_argument("--path", default=None, help="Library directory")
+
+    correct = subparsers.add_parser("correct", help="Append a correction and replace matching tags")
+    correct.add_argument("design_id")
+    correct.add_argument("--tags", default="", help="Comma-separated corrected tags")
+    correct.add_argument("--reason", default="", help="Correction reason")
+    correct.add_argument("--by", default="human", help="Correction author")
+
+    args = parser.parse_args(argv)
+
+    if args.command == "list-candidates":
+        candidates_path = Path(args.path) if args.path else library.CANDIDATES_ROOT
+        if args.path:
+            library.CANDIDATES_ROOT = candidates_path
+            library.LIBRARY_ROOT = candidates_path.parent / "library"
+        _print_candidates(candidates_path)
+        return
+
+    if args.command == "promote":
+        reference_path = Path(args.path) if args.path else REPO_ROOT / "data" / "reference"
+        if args.path:
+            library.CANDIDATES_ROOT = reference_path / "candidates"
+            library.LIBRARY_ROOT = reference_path / "library"
         candidate_id = args.candidate_id
         print(f"Promoting candidate: {candidate_id}")
-        
-        # Move candidate record to library
-        candidates_path = Path('data/reference/candidates')
-        library_path = Path('data/reference/library')
-        
-        cand_file = candidates_path / (candidate_id + '.json')
-        if not candidates_path.exists() or not cand_file.exists():
-            print(f"  Error: Candidate {candidate_id} not found in candidates/")
-            sys.exit(1)
-        
-        # Read candidate data
-        with open(cand_file) as f:
-            candidate_data = json.load(f)
-        
-        # Write to library
-        lib_file = library_path / (candidate_id + '.json')
-        with open(lib_file, 'w') as f:
-            json.dump(candidate_data, f, indent=2)
-        
-        # Remove from candidates
-        cand_file.unlink()
-        
+        try:
+            # promote_candidate calls qualify(); check first for a clear refusal.
+            if not library.qualify(candidate_id):
+                print(f"  Rejected {candidate_id}: qualify() did not return VERIFIED")
+                raise SystemExit(1)
+            if not library.promote_candidate(candidate_id):
+                print(f"  Rejected {candidate_id}: qualify() did not return VERIFIED")
+                raise SystemExit(1)
+        except DesignRecordError as exc:
+            print(f"  Error: {exc}")
+            raise SystemExit(1) from exc
         print(f"  Promoted {candidate_id} to library")
-        print(f"  Library now has {len(list(library_path.glob('*.json')))} designs")
-    
-    elif args.command == 'list':
-        print("Library designs:")
-        library_path = Path(args.path)
-        if library_path.exists():
-            for f in sorted(library_path.glob('*.json')):
-                with open(f) as fh:
-                    data = json.load(fh)
-                tags = data.get('tags', [])
-                status = 'VERIFIED' if data.get('verified') else 'UNVERIFIED'
-                print(f"  {f.stem}: id={data.get('record_id')}, status={status}, tags={tags}")
-        else:
-            print("  No library directory found")
-    
-    elif args.command == 'search':
-        tag = args.tag
-        print(f"Designs with tag '{tag}':")
-        library_path = Path(args.path)
-        if library_path.exists():
-            found = False
-            for f in sorted(library_path.glob('*.json')):
-                with open(f) as fh:
-                    data = json.load(fh)
-                if tag in data.get('tags', []):
-                    print(f"  {f.stem}: id={data.get('record_id')}, status={data.get('overall_status')}")
-                    found = True
-            if not found:
-                print("  No designs found with that tag")
-        else:
-            print("  No library directory found")
+        print(f"  Library now has {len(list(library.LIBRARY_ROOT.iterdir()))} designs")
+        return
+
+    if args.command == "list":
+        library_path = Path(args.path) if args.path else library.LIBRARY_ROOT
+        if args.path:
+            library.LIBRARY_ROOT = library_path
+        _print_library(library_path)
+        return
+
+    if args.command == "search":
+        library_path = Path(args.path) if args.path else library.LIBRARY_ROOT
+        _search(library_path, args.tag)
+        return
+
+    if args.command == "correct":
+        correction = {
+            "reason": args.reason,
+            "corrected_by": args.by,
+            **({"tags": [tag.strip() for tag in args.tags.split(",") if tag.strip()]} if args.tags else {}),
+        }
+        try:
+            meta = library.add_correction(args.design_id, correction)
+        except DesignRecordError as exc:
+            print(f"Error: {exc}")
+            raise SystemExit(1) from exc
+        print(f"Recorded correction for {args.design_id}; matching tags={meta.get('corrected_tags', meta.get('tags', []))}")
+        return
 
 
 if __name__ == "__main__":

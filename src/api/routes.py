@@ -604,7 +604,38 @@ async def project_from_reference(design_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return candidate.to_dict()
 
-# 4) POST /api/reference/candidates  -- queue a design for human review.
+# 3) POST /api/reference/promote/{id}  -- qualify + promote candidate.
+@router.post("/reference/promote/{design_id}", response_model=dict[str, Any])
+async def promote_reference_candidate(design_id: str, approved_by: str = "human") -> dict[str, Any]:
+    from src.engines.crosscheck import library
+    from src.engines.crosscheck.record import DesignRecordError
+
+    try:
+        # promote_candidate calls qualify(); unqualified designs are refused.
+        if not library.qualify(design_id):
+            return {"promoted": False, "design_id": design_id, "reason": "qualify() did not return VERIFIED"}
+        promoted = library.promote_candidate(design_id, approved_by=approved_by)
+    except DesignRecordError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not promoted:
+        return {"promoted": False, "design_id": design_id, "reason": "qualify() rejected the design"}
+    return {"promoted": True, "design_id": design_id, "approved_by": approved_by}
+
+
+# 4) POST /api/reference/corrections/{id}  -- write a correction + retain evidence.
+@router.post("/reference/corrections/{design_id}", response_model=dict[str, Any])
+async def correct_reference(design_id: str, correction: dict[str, Any]) -> dict[str, Any]:
+    from src.engines.crosscheck import library
+    from src.engines.crosscheck.record import DesignRecordError
+
+    try:
+        meta = library.add_correction(design_id, correction)
+    except DesignRecordError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"design_id": design_id, "meta": meta}
+
+
+# 5) POST /api/reference/candidates  -- queue a design for human review.
 #    (Path aligned with the documented route: the decorator previously
 #    registered it as /api/candidates/{design_id}.)
 @router.post("/reference/candidates/{design_id}", response_model=dict[str, Any])
@@ -616,15 +647,25 @@ async def create_candidate(design_id: str, proposed_by: str = "human") -> dict[s
     except DesignRecordError:
         raise HTTPException(status_code=404, detail="library design not found") from None
     import uuid
-    candidate_id = "cand-" + uuid.uuid4().hex[:8]
     import json
+    import datetime
+
+    candidate_id = "cand-" + uuid.uuid4().hex[:8]
     candidate_dir = library.CANDIDATES_ROOT / candidate_id
     candidate_dir.mkdir(parents=True, exist_ok=True)
+    record.record_id = candidate_id
     record_dict = record.to_dict() if hasattr(record, "to_dict") else dict(record)
     (candidate_dir / "record.json").write_text(json.dumps(record_dict, indent=2), encoding="utf-8")
     (candidate_dir / "meta.json").write_text(
         json.dumps(
-            {"probes": [], "proposed_on": "2024-01-01T00:00:00Z", "queue": True, "proposed_by": proposed_by},
+            {
+                "design_id": candidate_id,
+                "probes": [],
+                "proposed_on": datetime.datetime.now(datetime.UTC).isoformat(),
+                "queue": True,
+                "proposed_by": proposed_by,
+                "tags": [],
+            },
             indent=2,
         ),
         encoding="utf-8",

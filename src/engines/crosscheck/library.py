@@ -33,6 +33,7 @@ CANDIDATES_ROOT = REPO_ROOT / "data" / "reference" / "candidates"
 
 __all__ = [
     "add_candidate",
+    "add_correction",
     "candidate_designs",
     "library_designs",
     "matching",
@@ -99,6 +100,20 @@ def _record_to_json(record: DesignRecord) -> str:
 def _record_from_json(text: str) -> DesignRecord:
     """Deserialize JSON text back into a DesignRecord."""
     return DesignRecord.from_dict(json.loads(text))
+
+
+def _norm_tags(raw: Any) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    tags = [str(tag).strip().lower() for tag in raw if str(tag).strip()]
+    return sorted(set(tags))
+
+
+def _effective_tags(meta: dict[str, Any]) -> list[str]:
+    """Correction-written tags override original tags; matching reads these."""
+    if isinstance(meta.get("corrected_tags"), list):
+        return _norm_tags(meta["corrected_tags"])
+    return _norm_tags(meta.get("tags", []))
 
 
 def library_designs() -> list[dict[str, Any]]:
@@ -188,15 +203,16 @@ def matching(design_id: str, target_tags: list[str]) -> float:
     there is no overlap.
     """
     _ensure_dirs()
+    targets = _norm_tags(target_tags)
     design = library_designs()
     for d in design:
         if d["design_id"] == design_id:
-            design_tags = d.get("meta", {}).get("tags", [])
-            if not target_tags:
+            design_tags = _effective_tags(d.get("meta", {}))
+            if not targets:
                 return 0.0
-            if set(target_tags) == set(design_tags):
+            if targets == design_tags:
                 return 1.0
-            if set(target_tags).issubset(set(design_tags)) and len(target_tags) < len(design_tags):
+            if set(targets).issubset(set(design_tags)) and len(targets) < len(design_tags):
                 return 0.7
             return 0.0
     return 0.0
@@ -209,15 +225,16 @@ def matching_names(target_tags: list[str], limit: int = 5) -> list[str]:
     insertion order (older designs rank higher when scores tie).
     """
     _ensure_dirs()
+    targets = _norm_tags(target_tags)
     design = library_designs()
     scored: list[tuple[float, int, str]] = []
     for idx, d in enumerate(design):
-        tags = d.get("meta", {}).get("tags", [])
-        if not target_tags:
+        tags = _effective_tags(d.get("meta", {}))
+        if not targets:
             score = 0.0
-        elif set(target_tags) == set(tags):
+        elif targets == tags:
             score = 1.0
-        elif set(target_tags).issubset(set(tags)) and len(target_tags) < len(tags):
+        elif set(targets).issubset(set(tags)) and len(targets) < len(tags):
             score = 0.7
         else:
             score = 0.0
@@ -277,6 +294,54 @@ def add_candidate(design_id: str, proposed_by: str = "model", probes: list[str] 
     return design_id
 
 
+def add_correction(design_id: str, correction: dict[str, Any]) -> dict[str, Any]:
+    """Persist one human correction for a library design and return its meta.
+
+    Correction shape is open-ended evidence plus an optional ``tags`` list.
+    When ``tags`` is supplied it replaces matching tags in a separate
+    ``corrected_tags`` field; original tags remain intact for audit.
+    ``reason``, ``corrected_by`` and timestamps are retained in
+    ``user_corrections``. Matching reads ``corrected_tags`` first.
+    """
+    if not isinstance(correction, dict) or not correction:
+        raise DesignRecordError("correction must be a non-empty object")
+    _ensure_dirs()
+    meta_path = _meta_path(design_id)
+    if not _record_path(design_id).exists():
+        raise DesignRecordError(f"design '{design_id}' not found in library")
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    except json.JSONDecodeError as exc:
+        raise DesignRecordError(f"metadata for design '{design_id}' is unreadable") from exc
+    if not isinstance(meta, dict):
+        raise DesignRecordError(f"metadata for design '{design_id}' must be an object")
+
+    corrected_on = datetime.datetime.now(datetime.UTC).isoformat()
+    entry = {
+        "corrected_on": corrected_on,
+        "corrected_by": str(correction.get("corrected_by") or correction.get("by") or "human"),
+        "reason": str(correction.get("reason") or correction.get("notes") or ""),
+        **correction,
+    }
+    corrections = meta.get("user_corrections", [])
+    if not isinstance(corrections, list):
+        corrections = []
+    corrections.append(entry)
+    meta["user_corrections"] = corrections
+    meta["design_id"] = meta.get("design_id", design_id)
+
+    if "tags" in correction:
+        tags = correction["tags"]
+        if not isinstance(tags, list) or any(not isinstance(tag, str) for tag in tags):
+            raise DesignRecordError("correction.tags must be a list of strings")
+        meta["corrected_tags"] = _norm_tags(tags)
+        entry["corrected_tags"] = list(meta["corrected_tags"])
+
+    meta_path.parent.mkdir(parents=True, exist_ok=True)
+    meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    return meta
+
+
 def qualify(design_id: str) -> bool:
     """Re-run the verified report for a candidate and return whether it VERIFIED.
 
@@ -326,9 +391,10 @@ def promote_candidate(design_id: str, approved_by: str = "human") -> bool:
         meta = json.loads(candidate_meta_path.read_text(encoding="utf-8"))
 
     # Move the record
+    library_record_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(str(candidate_record_path), str(library_record_path))
 
-    # Write library meta
+    # Write library meta, preserving tags + corrections + evidence.
     library_meta_path = _meta_path(design_id)
     library_meta = {
         "design_id": design_id,
@@ -336,12 +402,13 @@ def promote_candidate(design_id: str, approved_by: str = "human") -> bool:
         "verified": True,
         "notes": meta.get("notes", ""),
         "probes": meta.get("probes", []),
+        "tags": _norm_tags(meta.get("tags", [])),
+        "user_corrections": meta.get("user_corrections", []),
+        **({"corrected_tags": _norm_tags(meta["corrected_tags"])} if isinstance(meta.get("corrected_tags"), list) else {}),
     }
     library_meta_path.write_text(json.dumps(library_meta, indent=2), encoding="utf-8")
 
     # Delete the candidate
-    candidate_meta_path.unlink(missing_ok=True)
-    (candidate_record_path).unlink(missing_ok=True)
-    _candidate_path(design_id).rmdir(ignore_errors=True)
+    shutil.rmtree(_candidate_path(design_id), ignore_errors=True)
 
     return True

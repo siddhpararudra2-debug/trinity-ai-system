@@ -4,5 +4,11 @@
   "verified": true,
   "notes": "ESP32 dev board with I2C peripheral",
   "probes": [],
-  "user_corrections": []
+  "user_corrections": [],
+  "tags": [
+    "esp32",
+    "i2c",
+    "embedded",
+    "mcu"
+  ]
 }

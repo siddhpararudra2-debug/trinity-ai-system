@@ -4,5 +4,11 @@
   "verified": true,
   "notes": "Wi-Fi IoT Gateway",
   "probes": [],
-  "user_corrections": []
+  "user_corrections": [],
+  "tags": [
+    "wifi",
+    "iot",
+    "gateway",
+    "esp32"
+  ]
 }

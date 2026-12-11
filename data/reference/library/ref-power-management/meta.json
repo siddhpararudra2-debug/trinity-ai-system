@@ -4,5 +4,11 @@
   "verified": true,
   "notes": "Power Management Shield",
   "probes": [],
-  "user_corrections": []
+  "user_corrections": [],
+  "tags": [
+    "power",
+    "regulator",
+    "shield",
+    "esp32"
+  ]
 }

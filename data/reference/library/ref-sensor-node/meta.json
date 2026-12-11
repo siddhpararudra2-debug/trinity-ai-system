@@ -4,5 +4,11 @@
   "verified": true,
   "notes": "BME280 Sensor Node",
   "probes": [],
-  "user_corrections": []
+  "user_corrections": [],
+  "tags": [
+    "sensor",
+    "bme280",
+    "i2c",
+    "environment"
+  ]
 }

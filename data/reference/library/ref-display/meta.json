@@ -4,5 +4,11 @@
   "verified": true,
   "notes": "OLED Display Controller",
   "probes": [],
-  "user_corrections": []
+  "user_corrections": [],
+  "tags": [
+    "display",
+    "oled",
+    "i2c",
+    "embedded"
+  ]
 }

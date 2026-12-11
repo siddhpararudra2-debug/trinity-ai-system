@@ -4,5 +4,11 @@
   "verified": true,
   "notes": "STM32 development board with SPI flash",
   "probes": [],
-  "user_corrections": []
+  "user_corrections": [],
+  "tags": [
+    "stm32",
+    "spi",
+    "flash",
+    "mcu"
+  ]
 }

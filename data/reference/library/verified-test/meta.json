@@ -4,5 +4,10 @@
   "verified": true,
   "notes": "Test verified design for M24",
   "probes": [],
-  "user_corrections": []
+  "user_corrections": [],
+  "tags": [
+    "verified",
+    "test",
+    "embedded"
+  ]
 }

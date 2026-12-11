@@ -4,5 +4,11 @@
   "verified": true,
   "notes": "Buck converter power supply module",
   "probes": [],
-  "user_corrections": []
+  "user_corrections": [],
+  "tags": [
+    "power",
+    "buck",
+    "converter",
+    "supply"
+  ]
 }

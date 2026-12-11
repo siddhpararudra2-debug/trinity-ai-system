@@ -4,5 +4,11 @@
   "verified": true,
   "notes": "ESP32 Regulator",
   "probes": [],
-  "user_corrections": []
+  "user_corrections": [],
+  "tags": [
+    "regulator",
+    "power",
+    "esp32",
+    "3v3"
+  ]
 }

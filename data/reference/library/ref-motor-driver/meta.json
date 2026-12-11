@@ -4,5 +4,11 @@
   "verified": true,
   "notes": "H-Bridge Motor Driver",
   "probes": [],
-  "user_corrections": []
+  "user_corrections": [],
+  "tags": [
+    "motor",
+    "driver",
+    "h-bridge",
+    "dc-motor"
+  ]
 }

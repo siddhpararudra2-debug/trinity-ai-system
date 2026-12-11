@@ -4,5 +4,11 @@
   "verified": true,
   "notes": "UART-to-USB Bridge",
   "probes": [],
-  "user_corrections": []
+  "user_corrections": [],
+  "tags": [
+    "uart",
+    "usb",
+    "serial",
+    "bridge"
+  ]
 }
