@@ -29,6 +29,7 @@ today.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -46,12 +47,56 @@ DEFAULT_MCU = "ESP32-WROOM-32"
 #: timeout. Module-level so tests can shorten it with a fake compiler.
 _TOOLCHAIN_TIMEOUT_S = 600.0
 
+# Maximum output retained from any one toolchain invocation.
+_MAX_TOOLCHAIN_OUTPUT_CHARS = 4000
+
 VALID_FEATURES = ("uart", "spi", "i2c", "adc", "pwm")
 
 # PlatformIO values are written into an INI file, not passed through a shell.
 # Nevertheless only a conservative token is accepted: no newline, no `=`, no
 # INI sections, no comments, no leading/trailing tricks, no paths or URLs.
 _PIO_VALUE_RE = re.compile(r"[A-Za-z0-9_.-]+")
+
+
+def _cap_output(output: str) -> str:
+    """Bound retained toolchain output; keep the useful tail + truncation note."""
+    if len(output) <= _MAX_TOOLCHAIN_OUTPUT_CHARS:
+        return output
+    omitted = len(output) - _MAX_TOOLCHAIN_OUTPUT_CHARS
+    marker = f"[... {omitted} earlier output characters truncated ...]\n"
+    return marker + output[-_MAX_TOOLCHAIN_OUTPUT_CHARS:]
+
+
+def _clean_toolchain_env(project: Path) -> dict[str, str]:
+    """Minimal environment with caches + temp directories inside this job."""
+    allowed = {
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "SYSTEMDRIVE",
+        "WINDIR",
+        "COMSPEC",
+        "LANG",
+        "LC_ALL",
+        "PROGRAMDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+    }
+    env = {key: value for key, value in os.environ.items() if key.upper() in allowed}
+    temp = project / ".tmp"
+    home = project / ".home"
+    temp.mkdir(parents=True, exist_ok=True)
+    home.mkdir(parents=True, exist_ok=True)
+    env.update(
+        {
+            "HOME": str(home),
+            "USERPROFILE": str(home),
+            "TEMP": str(temp),
+            "TMP": str(temp),
+            "XDG_CACHE_HOME": str(home / ".cache"),
+        }
+    )
+    return env
 
 
 def _pio_value(value: Any, name: str) -> str:
@@ -586,48 +631,60 @@ def _toolchain_candidates() -> list[dict[str, Any]]:
 def _run_gcc_syntax(
     candidate: dict[str, Any], source_text: str
 ) -> tuple[int, str]:
-    """Run one host syntax pass with the source on stdin."""
-    completed = subprocess.run(  # noqa: S603 - argv from a fixed seam
-        candidate["argv"],
-        input=source_text,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=_TOOLCHAIN_TIMEOUT_S,
-        check=False,
-    )
-    return completed.returncode, completed.stdout + completed.stderr
+    """Run one host syntax pass in a per-job temp dir with capped output."""
+    project = Path(tempfile.mkdtemp(prefix="trinity_fw_gcc_"))
+    try:
+        completed = subprocess.run(  # noqa: S603 - argv from a fixed seam
+            candidate["argv"],
+            input=source_text,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=_TOOLCHAIN_TIMEOUT_S,
+            check=False,
+            cwd=project,
+            env=_clean_toolchain_env(project),
+        )
+        output = _cap_output(completed.stdout + completed.stderr)
+        return completed.returncode, output
+    finally:
+        shutil.rmtree(project, ignore_errors=True)
 
 
 def _run_platformio(
     candidate: dict[str, Any], source_text: str, parameters: dict[str, Any]
 ) -> tuple[int, str]:
-    """Materialize a minimal PlatformIO project and run the real build."""
+    """Run PlatformIO in one temp job dir; cap time + output; scrub env."""
     platform_name = _pio_value(parameters.get("pio_platform", "espressif32"), "pio_platform")
     board = _pio_value(parameters.get("pio_board", "esp32dev"), "pio_board")
     project = Path(tempfile.mkdtemp(prefix="trinity_fw_pio_"))
-    (project / "src").mkdir()
-    (project / "platformio.ini").write_text(
-        "[env:trinity]\n"
-        f"platform = {platform_name}\n"
-        f"board = {board}\n"
-        "framework = arduino\n",
-        encoding="utf-8",
-    )
-    (project / "src" / "main.c").write_text(source_text, encoding="utf-8")
-    argv = [*candidate["argv"], "run", "--project-dir", str(project)]
-    completed = subprocess.run(  # noqa: S603 - argv from a fixed seam
-        argv,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=_TOOLCHAIN_TIMEOUT_S,
-        check=False,
-    )
-    output = completed.stdout + completed.stderr
-    return completed.returncode, output[-4000:]
+    try:
+        (project / "src").mkdir()
+        (project / "platformio.ini").write_text(
+            "[env:trinity]\n"
+            f"platform = {platform_name}\n"
+            f"board = {board}\n"
+            "framework = arduino\n",
+            encoding="utf-8",
+        )
+        (project / "src" / "main.c").write_text(source_text, encoding="utf-8")
+        argv = [*candidate["argv"], "run", "--project-dir", str(project)]
+        completed = subprocess.run(  # noqa: S603 - argv from a fixed seam
+            argv,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=_TOOLCHAIN_TIMEOUT_S,
+            check=False,
+            cwd=project,
+            env=_clean_toolchain_env(project),
+        )
+        output = completed.stdout + completed.stderr
+        return completed.returncode, _cap_output(output)
+    finally:
+        shutil.rmtree(project, ignore_errors=True)
 
 
 # ------------------------------------------------------------ static ------
