@@ -255,8 +255,8 @@ export default async function ProjectsPage() {
 
           <Reveal>
             <div style={{ marginTop: 40, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-              <Link className="btn btn-primary" href="/">
-                Generate one now <span aria-hidden="true">↗</span>
+              <Link className="btn btn-primary" href="/designs/view">
+                Design record → verified report <span aria-hidden="true">↗</span>
               </Link>
               <Link className="btn btn-ghost" href="/services">
                 Browse engines
