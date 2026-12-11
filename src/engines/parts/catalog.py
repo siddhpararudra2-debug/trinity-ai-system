@@ -150,51 +150,26 @@ class PriceBook:
         return None
 
     def lookup_by_value_package(self, line: dict[str, Any]) -> tuple[float, str] | None:
-        """Match (value, package) first per convention 9.
+        """Match catalog ``bom_value`` + exact ``bom_package``; priced only.
 
-        1. Try (value, package) combo — first match wins.
-        2. Fall back to value alone — only if exactly one part has that value.
-        3. Ambiguous value → None (blank price).
+        Both value and package must match. Package checks are exact, not
+        substring; value matching is case-insensitive and whitespace-trimmed.
+        An unpriced match returns ``None`` just like no match; callers render
+        ``no price`` rather than inventing a quote.
         """
         value = str(line.get("value", "") or "").strip().lower()
         package = str(line.get("package", "") or "").strip().lower()
-        if not value:
+        if not value or not package:
             return None
 
-        # 1) Try (value, package) combo
-        # Search priced entries whose name matches the package and value
-        matches: list[tuple[float, str]] = []
         for entry in self._catalog.priced():
-            # Check if this entry's name/package combination is relevant
-            if package and (package in entry.get("name", "").lower()):
-                hit = self._book.get(entry["id"].lower())
-                if hit:
-                    matches.append(hit)
-            elif not package and entry.get("bom_package") is None:
-                # No package filter, just value match via book
-                hit = self._book.get(entry["id"].lower())
-                if hit:
-                    matches.append(hit)
-
-        if len(matches) == 1:
-            return matches[0]
-        if len(matches) > 1:
-            # Ambiguous — multiple parts with same value+package
-            return None
-
-        # 2) Fall back to value alone — only if exactly one part has it
-        value_matches: list[tuple[float, str]] = []
-        for entry in self._catalog.priced():
-            if value in entry.get("name", "").lower():
-                hit = self._book.get(entry["id"].lower())
-                if hit:
-                    value_matches.append(hit)
-
-        if len(value_matches) == 1:
-            return value_matches[0]
-        if len(value_matches) > 1:
-            return None
-
+            bom_value = str(entry.get("bom_value") or "").strip().lower()
+            bom_package = str(entry.get("bom_package") or "").strip().lower()
+            if value != bom_value or package != bom_package:
+                continue
+            hit = self._book.get(entry["id"].lower())
+            if hit:
+                return hit
         return None
 
     def catalog(self) -> PartsCatalog:
@@ -244,6 +219,10 @@ def load_parts(path: Path | None = None) -> PartsCatalog:
                 "category": entry["category"].strip(),
                 "price_inr": None if price is None else float(price),
                 "last_updated_on": updated,
+                "bom_value": entry.get("bom_value"),
+                "bom_package": entry.get("bom_package"),
+                "source": entry.get("source", ""),
+                "price_note": entry.get("price_note", ""),
             }
         )
     return PartsCatalog(entries)

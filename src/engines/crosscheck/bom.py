@@ -181,11 +181,10 @@ def export_priced_bom_csv(record: DesignRecord, target: Path) -> Path:
     """Write the record's priced BOM as CSV and return the path.
 
     Header row = PRICED_BOM_COLUMNS exactly; one row per ``bom.lines``
-    entry.  If a catalog price exists for the line (matched by ``part``,
-    ``value``, or ``ref`` in that order, first match wins, case-insensitive),
-    the row states the price (INR) and the date it was last stated;
-    otherwise both cells are left blank (\"absent elsewhere\") — never
-    presumed or invented.
+    entry. If a catalog price exists for the line (``bom_value`` + exact
+    ``bom_package`` match, case-insensitive value, trimmed package), the
+    row states the price (INR) and the date it was last stated; otherwise
+    the price cell says ``no price``; no price is presumed or invented.
 
     Uses the same ``PriceBook`` lookup as the catalog module, so priced
     and unpriced lines are handled consistently and the exact-columns
@@ -216,13 +215,13 @@ def export_priced_bom_csv(record: DesignRecord, target: Path) -> Path:
                         "scalar"
                     )
                 row.append(value)
-            # Add price columns: matched price or blank
-            price_info = price_book.lookup(line)
+            # Convention 9: match bom_value + exact package; unpriced says so.
+            price_info = price_book.lookup_by_value_package(line)
             if price_info is not None:
                 row.append(price_info[0])  # price_inr as float
                 row.append(price_info[1])  # price_updated_on as string
             else:
-                row.append("")  # price_inr absent
+                row.append("no price")
                 row.append("")  # price_updated_on absent
             writer.writerow(row)
     return target

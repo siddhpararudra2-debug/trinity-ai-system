@@ -402,11 +402,7 @@ def _priced_bom_rows(lines: list[Any], book: Any) -> list[list[Any]]:
         # price lookup tries (value, package) first per convention 9;
         # fall back to part/value/ref order, then ref-only lookup.
         hit = book.lookup_by_value_package(lookup_line)
-        if hit is None:
-            hit = book.lookup(lookup_line)
-        if hit is None and _bom_field(line, "ref", None):
-            hit = book.lookup({"ref": _bom_field(line, "ref")})
-        price_inr = hit[0] if hit else None
+        price_inr = hit[0] if hit else "no price"
         price_updated_on = hit[1] if hit else None
         rows.append(
             [
@@ -420,6 +416,30 @@ def _priced_bom_rows(lines: list[Any], book: Any) -> list[list[Any]]:
             ]
         )
     return rows
+
+
+def _priced_bom_total(rows: list[list[Any]]) -> dict[str, float | int]:
+    """Quantity-weighted INR total plus explicit no-price count."""
+    total_inr = 0.0
+    unpriced_count = 0
+    priced_count = 0
+    for row in rows[1:]:
+        try:
+            quantity = float(row[3] or 1)
+        except (TypeError, ValueError):
+            quantity = 1.0
+        price = row[5] if len(row) > 5 else "no price"
+        if isinstance(price, (int, float)) and not isinstance(price, bool):
+            total_inr += float(price) * quantity
+            priced_count += 1
+        else:
+            unpriced_count += 1
+    return {
+        "total_inr": round(total_inr, 2),
+        "priced_count": priced_count,
+        "unpriced_count": unpriced_count,
+        "no_price_count": unpriced_count,
+    }
 
 
 def _load_priced_bom(record_id: str) -> list[list[Any]]:
@@ -451,10 +471,15 @@ async def project_bom_csv(record_id: str) -> StreamingResponse:
     writer = csv.writer(output)
     writer.writerows(rows)
     csv_bytes = output.getvalue().encode("utf-8")
+    totals = _priced_bom_total(rows)
     return StreamingResponse(
         iter([csv_bytes]),
         media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="{record_id}_bom.csv"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{record_id}_bom.csv"',
+            "X-Total-Price-Inr": str(totals["total_inr"]),
+            "X-Unpriced-Count": str(totals["unpriced_count"]),
+        },
     )
 
 
@@ -485,10 +510,15 @@ async def project_bom_xlsx(record_id: str) -> StreamingResponse:
         sheet.append(row)
     workbook.save(output)
     output.seek(0)
+    totals = _priced_bom_total(rows)
     return StreamingResponse(
         iter([output.read()]),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f'attachment; filename="{record_id}_bom.xlsx"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{record_id}_bom.xlsx"',
+            "X-Total-Price-Inr": str(totals["total_inr"]),
+            "X-Unpriced-Count": str(totals["unpriced_count"]),
+        },
     )
 
 
@@ -693,53 +723,23 @@ async def list_fabs() -> list[dict[str, Any]]:
 #    does not exist, 409 if the record has no BOM data.
 @router.get("/projects/{record_id}/bom-priced.csv")
 async def project_bom_priced_csv(record_id: str) -> StreamingResponse:
-    from src.engines.crosscheck.record import load_record, DesignRecordError
-    from src.engines.parts.catalog import load_parts, PriceBook
     import csv
     import io
 
-    try:
-        record = load_record(record_id)
-    except DesignRecordError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    bom = getattr(record, "bom", None)
-    if not bom or not bom.get("lines"):
-        raise HTTPException(status_code=409, detail="no BOM data in record")
-    cat = load_parts()
-    book = PriceBook(cat)
-    lines = bom["lines"]
+    rows = _load_priced_bom(record_id)
     output = io.StringIO()
     writer = csv.writer(output)
-    # Header: decided columns + price columns
-    writer.writerow(("ref", "part", "value", "quantity", "package", "price_inr", "price_updated_on"))
-    for line in lines:
-        # price lookup tries part, value, ref in order; first match wins
-        # price lookup tries (value, package) first per convention 9;
-        # first match wins; fallback to part/value/ref order
-        hit = book.lookup_by_value_package(vars(line)) if hasattr(line, "__dict__") else None
-        # fallback: part, value, ref in order
-        if hit is None and hasattr(line, "__dict__"):
-            hit = book.lookup(vars(line))
-        # fallback: look up by ref
-        if hit is None and hasattr(line, "ref") and line.ref:
-            hit = book.lookup({"ref": line.ref})
-        price_inr = hit[0] if hit else None
-        price_updated_on = hit[1] if hit else None
-        row = [
-            getattr(line, "ref", "") or "",
-            getattr(line, "part", "") or "",
-            getattr(line, "value", "") or "",
-            getattr(line, "quantity", "") or "",
-            getattr(line, "package", "") or "",
-            price_inr,
-            price_updated_on,
-        ]
-        writer.writerow(row)
+    writer.writerows(rows)
     csv_bytes = output.getvalue().encode("utf-8")
+    totals = _priced_bom_total(rows)
     return StreamingResponse(
         iter([csv_bytes]),
         media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="{record_id}_bom_priced.csv"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{record_id}_bom_priced.csv"',
+            "X-Total-Price-Inr": str(totals["total_inr"]),
+            "X-Unpriced-Count": str(totals["unpriced_count"]),
+        },
     )
 
 
