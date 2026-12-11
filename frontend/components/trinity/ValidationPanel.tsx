@@ -1,6 +1,9 @@
 'use client';
 
 import type { TrinityResult } from '@/lib/api/trinity';
+import { VALIDATION_PASSED_STATUSES } from '@/lib/api/trinity';
+
+const validationPassedStatuses = new Set<string>(VALIDATION_PASSED_STATUSES);
 
 const CHECK_LABELS: Record<string, string> = {
   dimensional_accuracy: 'Dimensional accuracy',
@@ -38,7 +41,7 @@ export default function ValidationPanel({ result }: { result: TrinityResult | nu
             {['Dimensional accuracy', 'Topology', 'Symmetry', 'Geometry integrity', 'Manufacturability'].map((l) => (
               <li key={l}>
                 <span>{l}</span>
-                <b style={{ color: '#6B6B6B' }}>READY</b>
+                <b style={{ color: '#6B6B6B' }}>GENERATED</b>
               </li>
             ))}
           </ul>
@@ -47,8 +50,9 @@ export default function ValidationPanel({ result }: { result: TrinityResult | nu
     );
   }
 
-  const isPassed = validation.status === 'VALIDATED' || validation.status === 'VERIFIED';
+  const isPassed = validationPassedStatuses.has(validation.status);
   const isFailed = validation.status === 'FAILED';
+  const isWarning = validation.status === 'WARNING';
 
   return (
     <section className="validation-panel" aria-labelledby="validation-title">
@@ -59,7 +63,7 @@ export default function ValidationPanel({ result }: { result: TrinityResult | nu
         </p>
       </div>
 
-      <div className={`validation-status ${isPassed ? 'is-pass' : isFailed ? 'is-failed' : ''}`}>
+      <div className={`validation-status ${isPassed ? 'is-pass' : isFailed ? 'is-failed' : isWarning ? 'is-warning' : ''}`}>
         <span
           style={{
             width: 8,
@@ -85,14 +89,14 @@ export default function ValidationPanel({ result }: { result: TrinityResult | nu
             return (
               <li key={k} className={pass ? 'is-pass' : fail ? 'is-fail' : ''}>
                 <span>{pretty(k)}</span>
-                <b>{pass ? 'PASS' : fail ? 'FAILED' : String(v).toUpperCase()}</b>
+                <b>{pass ? 'PASS' : fail ? 'FAIL' : String(v).toUpperCase()}</b>
               </li>
             );
           })}
         {Object.keys(validation.checks).length === 0 && (
           <li>
             <span>Checks</span>
-            <b>NO DATA</b>
+            <b>WARN</b>
           </li>
         )}
       </ul>

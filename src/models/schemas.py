@@ -16,7 +16,7 @@ from pydantic_core import PydanticCustomError
 from src.engines.cad.parts import list_supported_types
 
 JobStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
-ValidationLevel = Literal["GENERATED", "VALIDATED", "VERIFIED", "FAILED"]
+ValidationLevel = Literal["GENERATED", "VALIDATED", "VERIFIED", "WARNING", "FAILED"]
 
 
 # ---------------------------------------------------------------- common ---

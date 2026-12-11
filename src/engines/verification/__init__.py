@@ -75,7 +75,7 @@ class VerificationEngine(BaseEngine):
                 verified_count += 1
 
         all_verified = len(unverified) == 0
-        status = "VERIFIED" if all_verified else "UNVERIFIED"
+        status = "VERIFIED" if all_verified else "FAILED"
 
         checks: dict[str, Any] = {}
         if unverified:

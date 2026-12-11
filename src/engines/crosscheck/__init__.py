@@ -79,7 +79,11 @@ class CrossCheckEngine(BaseEngine):
         critical = [m for m in mismatches if m.severity == "critical"]
         success = len(critical) == 0
 
-        status = "VERIFIED" if success else "MISMATCHES_FOUND"
+        status = (
+            "VERIFIED"
+            if not mismatches
+            else "FAILED" if critical else "WARNING"
+        )
 
         # Build summary
         summary_parts = []

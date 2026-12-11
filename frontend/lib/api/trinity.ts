@@ -14,8 +14,20 @@ export type ArtifactOut = {
   checksum: string;
 };
 
+export const VERIFICATION_STATUSES = ['GENERATED', 'VALIDATED', 'VERIFIED', 'WARNING', 'FAILED'] as const;
+export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
+export const VALIDATION_PASSED_STATUSES = ['VALIDATED', 'VERIFIED'] as const;
+export const CROSSCHECK_STATUSES = ['PASS', 'WARN', 'FAIL'] as const;
+export type CrosscheckStatus = (typeof CROSSCHECK_STATUSES)[number];
+export const CROSSCHECK_OVERALL_STATUSES = ['VERIFIED', 'WARNING', 'FAILED'] as const;
+export type CrosscheckOverallStatus = (typeof CROSSCHECK_OVERALL_STATUSES)[number];
+export const LIBRARY_ENTRY_STATUSES = ['VERIFIED', 'WARNING', 'FAILED', 'UNKNOWN'] as const;
+export type LibraryEntryStatus = (typeof LIBRARY_ENTRY_STATUSES)[number];
+export const ENGINE_RESULT_STATUSES = ['queued', 'running', 'completed', 'failed', 'cancelled', 'partial', 'error'] as const;
+export type EngineResultStatus = (typeof ENGINE_RESULT_STATUSES)[number];
+
 export type ValidationOut = {
-  status: 'GENERATED' | 'VALIDATED' | 'VERIFIED' | 'FAILED';
+  status: VerificationStatus;
   checks: Record<string, unknown>;
 };
 
