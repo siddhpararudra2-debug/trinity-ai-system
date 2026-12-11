@@ -718,6 +718,33 @@ async def list_fabs() -> list[dict[str, Any]]:
     from src.engines.parts.catalog import load_fabs
     return load_fabs()
 
+
+@router.get("/fabs/search", response_model=list[dict[str, Any]])
+async def find_fabs(
+    city: str | None = None,
+    state: str | None = None,
+    lat: float | None = None,
+    lng: float | None = None,
+    distance_km: float | None = None,
+    layers: int | None = None,
+    min_trace_mm: float | None = None,
+    required_layers: int | None = None,
+    required_min_trace_mm: float | None = None,
+) -> list[dict[str, Any]]:
+    from src.engines.parts.catalog import search_fabs
+
+    return search_fabs(
+        city=city,
+        state=state,
+        lat=lat,
+        lng=lng,
+        distance_km=distance_km,
+        layers=layers,
+        min_trace_mm=min_trace_mm,
+        required_layers=required_layers,
+        required_min_trace_mm=required_min_trace_mm,
+    )
+
 # 3) GET /api/projects/{id}/bom-priced.csv  � export the priced BOM as CSV
 #    using the parts catalog price book.  Returns 404 if the record
 #    does not exist, 409 if the record has no BOM data.

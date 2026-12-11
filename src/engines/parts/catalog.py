@@ -26,6 +26,7 @@ __all__ = [
     "load_fabs",
     "load_parts",
     "price_table",
+    "search_fabs",
 ]
 
 PARTS_FILENAME = "parts.json"
@@ -36,7 +37,17 @@ _PARTS_PATH = _PARTS_DIR / PARTS_FILENAME
 _FABS_PATH = _PARTS_DIR / FABS_FILENAME
 
 _PART_KEYS = {"id", "name", "category", "price_inr", "last_updated_on", "bom_value", "bom_package", "source", "price_note"}
-_FAB_KEYS = {"id", "name", "city", "capabilities"}
+_FAB_KEYS = {
+    "id",
+    "name",
+    "city",
+    "state",
+    "lat",
+    "lng",
+    "capabilities",
+    "layers",
+    "min_trace_mm",
+}
 
 
 class CatalogError(RuntimeError):
@@ -256,8 +267,7 @@ def price_table(catalog: PartsCatalog, path: Path | None = None) -> list[dict[st
 
 
 def load_fabs(path: Path | None = None) -> list[dict[str, Any]]:
-    """The fab directory: `{id, name, city, capabilities}`; a directory
-    listing, nothing more (no booking, no email, no lead-time guess)."""
+    """Fab directory + location + mfg capabilities; no booking/lead-time."""
     raw = _load_json(path or _FABS_PATH, "fabs")
     fabs: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -272,20 +282,118 @@ def load_fabs(path: Path | None = None) -> list[dict[str, Any]]:
         if fid in seen:
             raise CatalogError(f"{context}: duplicate id '{fid}'")
         seen.add(fid)
-        for key in ("name", "city"):
+        for key in ("name", "city", "state"):
             if not isinstance(entry[key], str) or not entry[key].strip():
                 raise CatalogError(f"{context}: {key} must be a non-empty string")
+        for key in ("lat", "lng"):
+            value = entry[key]
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise CatalogError(f"{context}: {key} must be a number")
         caps = entry["capabilities"]
         if not isinstance(caps, list) or not caps or any(
             not isinstance(c, str) or not c.strip() for c in caps
         ):
             raise CatalogError(f"{context}: capabilities must be a non-empty list of strings")
+
+        layers = entry.get("layers")
+        if layers is not None and (
+            isinstance(layers, bool) or not isinstance(layers, int) or layers < 1
+        ):
+            raise CatalogError(f"{context}: layers must be a positive integer or null")
+        min_trace = entry.get("min_trace_mm")
+        if min_trace is not None and (
+            isinstance(min_trace, bool)
+            or not isinstance(min_trace, (int, float))
+            or float(min_trace) < 0
+        ):
+            raise CatalogError(f"{context}: min_trace_mm must be a non-negative number or null")
+
         fabs.append(
             {
                 "id": fid,
                 "name": entry["name"].strip(),
                 "city": entry["city"].strip(),
+                "state": entry["state"].strip(),
+                "lat": float(entry["lat"]),
+                "lng": float(entry["lng"]),
                 "capabilities": [c.strip() for c in caps],
+                "layers": layers,
+                "min_trace_mm": None if min_trace is None else float(min_trace),
             }
         )
     return fabs
+
+
+def _norm_text(value: str) -> str:
+    return value.strip().lower()
+
+
+def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    """Great-circle distance in km (haversine; no network/geocoding)."""
+    import math
+
+    radius_km = 6371.0088
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dlambda = math.radians(lng2 - lng1)
+    a = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
+    return 2 * radius_km * math.asin(min(1.0, math.sqrt(a)))
+
+
+def search_fabs(
+    *,
+    city: str | None = None,
+    state: str | None = None,
+    lat: float | None = None,
+    lng: float | None = None,
+    distance_km: float | None = None,
+    layers: int | None = None,
+    min_trace_mm: float | None = None,
+    required_layers: int | None = None,
+    required_min_trace_mm: float | None = None,
+    fabs: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Filter fabs by city/state, radius from coordinates, and board needs.
+
+    ``layers`` (or ``required_layers``) is the board's required copper-layer
+    count; a fab with unknown or fewer layers cannot match. ``min_trace_mm``
+    (or ``required_min_trace_mm``) is the board's narrowest trace; a fab
+    with unknown or coarser minimum trace cannot match. City matching is
+    case-insensitive; city or distance can narrow results independently.
+    """
+    source = fabs if fabs is not None else load_fabs()
+    needed_layers = required_layers if required_layers is not None else layers
+    needed_min_trace = required_min_trace_mm if required_min_trace_mm is not None else min_trace_mm
+    if needed_layers is not None and (isinstance(needed_layers, bool) or needed_layers < 1):
+        raise CatalogError("layers/required_layers must be a positive integer")
+    if needed_min_trace is not None and needed_min_trace < 0:
+        raise CatalogError("min_trace_mm/required_min_trace_mm must be non-negative")
+    if distance_km is not None:
+        if distance_km < 0:
+            raise CatalogError("distance_km must be non-negative")
+        if lat is None or lng is None:
+            raise CatalogError("distance search requires lat and lng coordinates")
+
+    matched: list[dict[str, Any]] = []
+    for fab in source:
+        if city and _norm_text(str(fab.get("city", ""))) != _norm_text(city):
+            continue
+        if state and _norm_text(str(fab.get("state", ""))) != _norm_text(state):
+            continue
+        if distance_km is not None:
+            distance = _haversine_km(
+                float(lat), float(lng), float(fab.get("lat", 0.0)), float(fab.get("lng", 0.0))
+            )
+            if distance > distance_km:
+                continue
+            fab = {**fab, "distance_km": round(distance, 3)}
+        if needed_layers is not None:
+            available_layers = fab.get("layers")
+            if available_layers is None or int(available_layers) < int(needed_layers):
+                continue
+        if needed_min_trace is not None:
+            available_min_trace = fab.get("min_trace_mm")
+            if available_min_trace is None or float(available_min_trace) > float(needed_min_trace):
+                continue
+        matched.append(fab)
+    return matched
