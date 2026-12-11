@@ -48,6 +48,33 @@ _TOOLCHAIN_TIMEOUT_S = 600.0
 
 VALID_FEATURES = ("uart", "spi", "i2c", "adc", "pwm")
 
+# PlatformIO values are written into an INI file, not passed through a shell.
+# Nevertheless only a conservative token is accepted: no newline, no `=`, no
+# INI sections, no comments, no leading/trailing tricks, no paths or URLs.
+_PIO_VALUE_RE = re.compile(r"[A-Za-z0-9_.-]+")
+
+
+def _pio_value(value: Any, name: str) -> str:
+    """Return a safe PlatformIO scalar or raise a clear caller error."""
+    if not isinstance(value, str):
+        raise FirmwareError(
+            f"{name} must be a safe token using only letters, digits, '.', '_' or '-'; "
+            "newlines and '=' are not allowed"
+        )
+    candidate = value
+    if (
+        not candidate
+        or _PIO_VALUE_RE.fullmatch(candidate) is None
+        or "\n" in value
+        or "\r" in value
+        or "=" in value
+    ):
+        raise FirmwareError(
+            f"invalid {name} {value!r}: allowed characters are letters, digits, "
+            "'.', '_' or '-'; newlines and '=' are rejected; no extra sections"
+        )
+    return candidate
+
 #: The fallback MCU pin database. Pin name lists, input-only pins, and
 #: peripheral instance counts are datasheet-level facts sufficient to
 #: catch configuration errors; the full alternate-function matrix stays
@@ -577,10 +604,10 @@ def _run_platformio(
     candidate: dict[str, Any], source_text: str, parameters: dict[str, Any]
 ) -> tuple[int, str]:
     """Materialize a minimal PlatformIO project and run the real build."""
+    platform_name = _pio_value(parameters.get("pio_platform", "espressif32"), "pio_platform")
+    board = _pio_value(parameters.get("pio_board", "esp32dev"), "pio_board")
     project = Path(tempfile.mkdtemp(prefix="trinity_fw_pio_"))
     (project / "src").mkdir()
-    platform_name = parameters.get("pio_platform", "espressif32")
-    board = parameters.get("pio_board", "esp32dev")
     (project / "platformio.ini").write_text(
         "[env:trinity]\n"
         f"platform = {platform_name}\n"
