@@ -11,12 +11,11 @@ Item 11: Razorpay test-mode billing:
 
 import hashlib
 import hmac
-import json
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
-from typing import Any, Optional
+from typing import Any
 
 
 class PlanType(Enum):
@@ -109,8 +108,6 @@ def calculate_gst(amount_inr: int, gst_type: GSTType) -> dict[str, int]:
     18% GST: either CGST(9%) + SGST(9%) for intra-state,
     or IGST(18%) for inter-state.
     """
-    rate = gst_type.value  # will parse from string
-    # gst_type is a GSTType enum, get the rate
     if gst_type == GSTType.CGST_SGST:
         cgst_rate = 9
         sgst_rate = 9
@@ -182,7 +179,7 @@ def verify_webhook_signature(
 
 # Simulated checkout session creation
 def create_checkout_session(
-    plan_type: PlanType, customer_email: str, receipt: Optional[str] = None
+    plan_type: PlanType, customer_email: str, receipt: str | None = None
 ) -> dict[str, Any]:
     """Create a Razorpay Checkout order for the given plan.
 
@@ -264,12 +261,12 @@ def create_subscription(
     return subscription
 
 
-def get_subscription(subscription_id: str) -> Optional[dict[str, Any]]:
+def get_subscription(subscription_id: str) -> dict[str, Any] | None:
     """Retrieve a subscription by ID."""
     return _active_subscriptions.get(subscription_id)
 
 
-def cancel_subscription(subscription_id: str) -> Optional[dict[str, Any]]:
+def cancel_subscription(subscription_id: str) -> dict[str, Any] | None:
     """Cancel a subscription.
 
     Item 11: Updates subscription status to CANCELED.

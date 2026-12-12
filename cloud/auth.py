@@ -1,9 +1,6 @@
 # Authentication — email + password (argon2), email verification, reset, login rate limits
 # Refresh token in Windows Credential Manager.
 
-import hashlib
-import secrets
-from datetime import datetime, timedelta, timezone
 
 # Argon2 password hashing — requires: pip install argon2-cryptography
 # from argon2 import PasswordHasher

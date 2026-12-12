@@ -45,7 +45,7 @@ def _frame(event: dict) -> dict:
     return event
 
 
-def main(client: "TestClient") -> None:
+def main(client: TestClient) -> None:
     _step("health")
     health = client.get("/api/health")
     print(json.dumps(health.json(), indent=2)[:400])

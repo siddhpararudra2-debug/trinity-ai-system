@@ -17,7 +17,6 @@ verdicts below are reproducible by ``python tools/eval/run.py`` and by
 from __future__ import annotations
 
 import copy
-import os
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
