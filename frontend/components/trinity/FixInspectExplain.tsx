@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 
+import { apiErrorMessage } from '@/lib/api/trinity';
+
 const API = process.env.NEXT_PUBLIC_TRINITY_API_URL ?? 'http://localhost:8000/api';
 
 type CheckStatus = 'PASS' | 'WARN' | 'FAIL';
@@ -42,10 +44,7 @@ type Mode = 'inspect' | 'fix' | 'explain';
 async function requestJson(response: Response): Promise<unknown> {
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    const detail = payload && typeof payload === 'object' && 'detail' in payload
-      ? String((payload as { detail?: unknown }).detail)
-      : `Request failed (${response.status})`;
-    throw new Error(detail);
+    throw new Error(apiErrorMessage(payload, response.status));
   }
   return payload;
 }
@@ -149,7 +148,7 @@ export default function FixInspectExplain({ recordId }: { recordId: string }) {
   }
 
   return (
-    <section className="ws-panel" aria-labelledby="fix-inspect-explain-title">
+    <section className="ws-panel" data-testid="fix-inspect-panel" aria-labelledby="fix-inspect-explain-title">
       <div className="section-head">
         <div>
           <p className="eyebrow">Fix / Inspect / Explain</p>
@@ -159,6 +158,7 @@ export default function FixInspectExplain({ recordId }: { recordId: string }) {
           {(['inspect', 'fix', 'explain'] as Mode[]).map((name) => (
             <button
               key={name}
+              data-testid={`${name}-mode`}
               className="btn-generate"
               type="button"
               disabled={busy || !id}
@@ -170,18 +170,18 @@ export default function FixInspectExplain({ recordId }: { recordId: string }) {
         </div>
       </div>
 
-      {error && <p className="ws-error">{error}</p>}
+      {error && <p className="ws-error" data-testid="inspect-error">{error}</p>}
       {restored && <p className="ws-empty">{restored}</p>}
 
       {mode === 'inspect' && (
-        <div aria-label="Inspect read-only findings" style={{ marginTop: 16, display: 'grid', gap: 8 }}>
+        <div aria-label="Inspect read-only findings" data-testid="inspect-findings" style={{ marginTop: 16, display: 'grid', gap: 8 }}>
           <p className="ws-empty">Read-only findings. Inspecting never proposes, applies, restores, or mutates a record.</p>
           {!report && <p className="ws-empty">No findings loaded.</p>}
           {report && (
-            <p><b>{report.overall_status}</b> · {findings.length} finding(s); PASS checks remain unchanged.</p>
+            <p data-testid="inspect-summary"><b>{report.overall_status}</b> · {findings.length} finding(s); PASS checks remain unchanged.</p>
           )}
           {findings.map((check) => (
-            <article key={check.check_id} className="ws-panel">
+            <article key={check.check_id} className="ws-panel" data-testid={`inspect-check-${check.check_id}`}>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <b>{check.check_id}</b>
                 <span className={statusClass(check.status)}>{check.status}</span>

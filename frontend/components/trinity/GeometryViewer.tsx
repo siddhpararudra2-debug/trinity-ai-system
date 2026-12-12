@@ -218,7 +218,7 @@ export default function GeometryViewer({ result }: { result: TrinityResult | nul
   const dimensionsLabel = dimensions.map((value) => Number(value.toFixed(2))).join(' × ');
 
   return (
-    <section className="viewer-panel" aria-labelledby="viewer-title">
+    <section className="viewer-panel" data-testid="geometry-viewer" aria-labelledby="viewer-title">
       <div className="viewer-top">
         <span id="viewer-title">TRINITY / GEOMETRY VIEWER</span>
         <strong style={{ color: glbUrl ? '#FAFAFA' : 'rgba(255,255,255,0.6)' }}>{glbUrl ? 'GLB' : 'PREVIEW'}</strong>
@@ -262,7 +262,7 @@ export default function GeometryViewer({ result }: { result: TrinityResult | nul
         </button>
       </div>
 
-      <div className="viewer-bottom">
+      <div className="viewer-bottom" data-testid="geometry-summary">
         <span>{dimensionsLabel} MM</span>
         <span>TRIANGLES: {typeof triangleCount === 'number' ? triangleCount.toLocaleString() : '—'}</span>
         <strong>{result?.validation?.status ?? 'AWAITING'}</strong>

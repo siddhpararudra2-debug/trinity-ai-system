@@ -69,17 +69,19 @@ function Spec({ rows }: { rows: Array<[string, unknown]> }) {
   );
 }
 
-function Field({ label, value, onChange, hint }: {
+function Field({ label, value, onChange, hint, testId }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   hint?: string;
+  testId?: string;
 }) {
   return (
     <label className="ws-field">
       <span>{label}</span>
       <input
         className="ws-input"
+        data-testid={testId}
         value={value}
         placeholder={hint}
         onChange={(e) => onChange(e.target.value)}
@@ -126,14 +128,14 @@ function ResultHead({ result }: { result: TrinityResult }) {
 function Artifacts({ result }: { result: TrinityResult }) {
   if (result.artifacts.length === 0) return null;
   return (
-    <ul className="ws-checks">
+    <ul className="ws-checks" data-testid="panel-artifacts">
       {result.artifacts.map((a) => (
         <li key={a.artifact_id}>
           <b>▸</b>
           <span>
             {a.type.toUpperCase()} · {(a.size_bytes / 1024).toFixed(1)} KB · {a.checksum.slice(0, 12)}
             {' · '}
-            <a href={getArtifactUrl(a.artifact_id)} target="_blank" rel="noopener noreferrer">
+            <a data-testid={`panel-artifact-${a.type.replace(/[^a-z0-9_-]/gi, '-')}`} href={getArtifactUrl(a.artifact_id)} target="_blank" rel="noopener noreferrer">
               DOWNLOAD
             </a>
           </span>
@@ -437,39 +439,43 @@ function PcbPanel() {
   const board = (state.result?.result ?? {}) as Record<string, unknown>;
   const components = (design?.components ?? []) as Array<Record<string, unknown>>;
   const rules = (board.rules ?? []) as Array<Record<string, unknown>>;
+  const gerbers = (state.result?.artifacts ?? []).filter(
+    (artifact) => artifact.type.startsWith('gerber_') || artifact.type === 'drill',
+  );
   const failed = rules.filter((r) => r.passed === false);
   const ranValidate = typeof board.passed === 'boolean';
   const componentCount =
     typeof board.component_count === 'number' ? board.component_count : components.length;
 
   return (
-    <article className="ws-panel">
+    <article className="ws-panel" data-testid="pcb-panel">
       <h2>PCB · BOARD + VALIDATE + EXPORT</h2>
       <p className="ws-empty">
         Create a board through the native PCB engine, wire its power pins into nets, run the
         design-rule check, then export a real KiCad board file.
       </p>
       <div className="ws-form" style={{ marginTop: 14 }}>
-        <Field label="WIDTH_MM" value={width} onChange={setWidth} hint="50" />
-        <Field label="HEIGHT_MM" value={height} onChange={setHeight} hint="40" />
+        <Field label="WIDTH_MM" value={width} onChange={setWidth} hint="50" testId="pcb-width" />
+        <Field label="HEIGHT_MM" value={height} onChange={setHeight} hint="40" testId="pcb-height" />
         <label className="ws-field">
           <span>COMPONENTS</span>
-          <select className="ws-input" value={preset} onChange={(e) => setPreset(e.target.value)}>
+          <select className="ws-input" data-testid="pcb-components" value={preset} onChange={(e) => setPreset(e.target.value)}>
             <option value="none">bare board</option>
             <option value="esp32">ESP32-WROOM-32</option>
             <option value="esp32+regulator">ESP32 + SOT-223 regulator</option>
           </select>
         </label>
-        <Field label="PROJECT_NAME" value={projectName} onChange={setProjectName} hint="trinity_board" />
+        <Field label="PROJECT_NAME" value={projectName} onChange={setProjectName} hint="trinity_board" testId="pcb-project-name" />
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           {hasCapability('generate') && (
-            <button className="btn-generate" onClick={generate} disabled={state.busy} type="button">
+            <button className="btn-generate" data-testid="pcb-generate" onClick={generate} disabled={state.busy} type="button">
               {state.busy ? 'WORKING…' : 'GENERATE →'}
             </button>
           )}
           {hasCapability('validate') && (
             <button
               className="btn-generate"
+              data-testid="pcb-validate"
               onClick={validate}
               disabled={state.busy || !design}
               type="button"
@@ -481,30 +487,32 @@ function PcbPanel() {
           {hasCapability('export') && (
             <button
               className="btn-generate"
+              data-testid="pcb-export"
               onClick={exportKicad}
               disabled={state.busy || !design}
               type="button"
-              title="Export a KiCad .kicad_pcb file. The engine refuses to export a board that fails its own checks."
+              title="Export a KiCad .kicad_pcb file and the Gerber/drill set. The engine refuses to export a board that fails its own checks."
             >
-              EXPORT KICAD →
+              EXPORT KICAD + GERBER →
             </button>
           )}
         </div>
       </div>
-      {state.error && <p className="ws-error">{state.error}</p>}
+      {state.error && <p className="ws-error" data-testid="pcb-error">{state.error}</p>}
       {state.result && (
         <div style={{ marginTop: 16, display: 'grid', gap: 12 }}>
           <ResultHead result={state.result} />
-          <p className="mono" style={{ fontSize: '0.7rem', color: 'var(--trinity-gray)' }}>
+          <p className="mono" style={{ fontSize: '0.7rem', color: 'var(--trinity-gray)' }} data-testid="pcb-summary">
             {componentCount} COMPONENTS
             {ranValidate
               ? ` · ${board.passed ? `ALL ${rules.length} RULES PASSED` : `${failed.length} OF ${rules.length} RULES FAILED`}`
               : ''}
             {kicad ? ` · KICAD EXPORTED (${(kicad.sizeBytes / 1024).toFixed(1)} KB)` : ''}
+            {gerbers.length > 0 ? ` · ${gerbers.length} GERBER/DRILL FILES` : ''}
           </p>
           {/* Nets wired automatically after generation — shown, not hidden. */}
           {nets.length > 0 && (
-            <ul className="ws-checks">
+            <ul className="ws-checks" data-testid="pcb-nets">
               {nets.map((net, i) => (
                 <li key={i}>
                   <b>▸</b>
@@ -515,21 +523,38 @@ function PcbPanel() {
           )}
           {/* The exported file, pinned independently of the current result. */}
           {kicad && (
-            <ul className="ws-checks">
+            <ul className="ws-checks" data-testid="pcb-kicad">
               <li>
                 <b>▸</b>
                 <span>
                   {kicad.type.toUpperCase()} · {(kicad.sizeBytes / 1024).toFixed(1)} KB ·{' '}
-                  <a href={kicad.url} target="_blank" rel="noopener noreferrer">
+                  <a data-testid="pcb-kicad-download" href={kicad.url} target="_blank" rel="noopener noreferrer">
                     DOWNLOAD
                   </a>
                 </span>
               </li>
             </ul>
           )}
+          {/* Manufacturing output: every Gerber/drill file the export wrote. */}
+          {gerbers.length > 0 && (
+            <ul className="ws-checks" data-testid="pcb-gerbers">
+              {gerbers.map((artifact) => (
+                <li key={artifact.artifact_id}>
+                  <b>▸</b>
+                  <span>
+                    {artifact.type.replace(/^gerber_/, '').toUpperCase()} ·{' '}
+                    {(artifact.size_bytes / 1024).toFixed(1)} KB ·{' '}
+                    <a data-testid={`pcb-gerber-${artifact.type.replace(/^gerber_/, '').replace(/[^a-z0-9_-]/gi, '-')}`} href={getArtifactUrl(artifact.artifact_id)} target="_blank" rel="noopener noreferrer">
+                      DOWNLOAD
+                    </a>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
           {/* DRC output renders whether it passed or failed — that is the point of the check. */}
           {rules.length > 0 && (
-            <ul className="ws-checks">
+            <ul className="ws-checks" data-testid="pcb-rules">
               {rules.map((r, i) => (
                 <li key={i}>
                   <b>{r.passed === false ? '!' : '✓'}</b>
@@ -809,17 +834,17 @@ function FirmwarePanel() {
   const validated = validateReport?.passed;
 
   return (
-    <article className="ws-panel">
+    <article className="ws-panel" data-testid="firmware-panel">
       <h2>FIRMWARE · PIPELINE</h2>
       <p className="ws-empty">
         Walks the native chain end to end — create, select MCU, configure a peripheral, generate
         sources, validate. Each step hands its project to the next; nothing is kept between calls.
       </p>
       <div className="ws-form" style={{ marginTop: 14 }}>
-        <Field label="PROJECT_NAME" value={name} onChange={setName} hint="trinity_demo" />
+        <Field label="PROJECT_NAME" value={name} onChange={setName} hint="trinity_demo" testId="firmware-name" />
         <label className="ws-field">
           <span>MCU</span>
-          <select className="ws-input" value={mcu} onChange={(e) => setMcu(e.target.value)}>
+          <select className="ws-input" data-testid="firmware-mcu" value={mcu} onChange={(e) => setMcu(e.target.value)}>
             {MCU_CHOICES.map((choice) => (
               <option key={choice} value={choice}>{choice}</option>
             ))}
@@ -827,7 +852,7 @@ function FirmwarePanel() {
         </label>
         <label className="ws-field">
           <span>PERIPHERAL</span>
-          <select className="ws-input" value={peripheral} onChange={(e) => setPeripheral(e.target.value)}>
+          <select className="ws-input" data-testid="firmware-peripheral" value={peripheral} onChange={(e) => setPeripheral(e.target.value)}>
             <option value="UART0">UART0</option>
             <option value="UART1">UART1</option>
             <option value="I2C0">I2C0</option>
@@ -837,7 +862,7 @@ function FirmwarePanel() {
         </label>
         <label className="ws-field">
           <span>KIND</span>
-          <select className="ws-input" value={kind} onChange={(e) => setKind(e.target.value)}>
+          <select className="ws-input" data-testid="firmware-kind" value={kind} onChange={(e) => setKind(e.target.value)}>
             <option value="uart">uart</option>
             <option value="i2c">i2c</option>
             <option value="pwm">pwm</option>
@@ -848,6 +873,7 @@ function FirmwarePanel() {
           value={pinA}
           onChange={setPinA}
           hint={kind === 'pwm' ? 'GPIO2' : 'GPIO17'}
+          testId="firmware-pin-a"
         />
         {kind !== 'pwm' && (
           <Field
@@ -855,21 +881,22 @@ function FirmwarePanel() {
             value={pinB}
             onChange={setPinB}
             hint={kind === 'i2c' ? 'GPIO22' : 'GPIO16'}
+            testId="firmware-pin-b"
           />
         )}
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <button className="btn-generate" type="button" disabled={state.busy || !name.trim()} onClick={pipeline}>
+          <button className="btn-generate" data-testid="firmware-run" type="button" disabled={state.busy || !name.trim()} onClick={pipeline}>
             {state.busy ? 'RUNNING…' : 'RUN PIPELINE →'}
           </button>
-          <button className="btn-generate" type="button" disabled={state.busy || !project} onClick={build}>
+          <button className="btn-generate" data-testid="firmware-build" type="button" disabled={state.busy || !project} onClick={build}>
             BUILD →
           </button>
         </div>
       </div>
-      {state.error && <p className="ws-error">{state.error}</p>}
+      {state.error && <p className="ws-error" data-testid="firmware-error">{state.error}</p>}
 
       {steps.length > 0 && (
-        <ul className="ws-checks">
+        <ul className="ws-checks" data-testid="firmware-steps">
           {steps.map((step, i) => (
             <li key={i}>
               <b>{step.ok ? '✓' : '!'}</b>
@@ -884,6 +911,7 @@ function FirmwarePanel() {
       )}
 
       {project && (
+        <div data-testid="firmware-spec">
         <Spec
           rows={[
             ['NAME', project.name],
@@ -896,10 +924,11 @@ function FirmwarePanel() {
             ['RULES', Array.isArray(validation) ? validation.length : '—'],
           ]}
         />
+        </div>
       )}
 
       {sources.length > 0 && (
-        <ul className="ws-checks">
+        <ul className="ws-checks" data-testid="firmware-sources">
           {sources.map((source, i) => (
             <li key={i}>
               <b>▸</b>
@@ -1281,7 +1310,7 @@ function VisionPanel() {
 
 export default function BridgedEngines() {
   return (
-    <section className="section-sm" id="bridged-engines" aria-labelledby="bridged-title">
+    <section className="section-sm" id="bridged-engines" data-testid="bridged-engines" aria-labelledby="bridged-title">
       <div className="container">
         <div className="section-head">
           <div>

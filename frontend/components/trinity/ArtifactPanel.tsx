@@ -12,7 +12,7 @@ function formatBytes(n: number) {
 export default function ArtifactPanel({ result, error }: { result: TrinityResult | null; error: string | null }) {
   if (error) {
     return (
-      <section className="artifact-section" id="artifacts" aria-labelledby="artifact-title">
+      <section className="artifact-section" id="artifacts" data-testid="execution-error" aria-labelledby="artifact-title">
         <div className="container">
           <div className="section-label">05 / OUTPUT</div>
           <div style={{ border: '1px solid var(--danger-border)', background: 'var(--danger-bg)', padding: 20, display: 'grid', gap: 12 }}>
@@ -76,7 +76,7 @@ export default function ArtifactPanel({ result, error }: { result: TrinityResult
   }
 
   return (
-    <section className="artifact-section" id="artifacts" aria-labelledby="artifact-title">
+    <section className="artifact-section" id="artifacts" data-testid="artifact-panel" aria-labelledby="artifact-title">
       <div className="container">
         <div className="section-label">05 / OUTPUT — LIVE RESULT</div>
         <h2 id="artifact-title" style={{ margin: '0 0 12px', fontSize: 'clamp(1.8rem, 3.5vw, 3rem)' }}>
@@ -89,7 +89,7 @@ export default function ArtifactPanel({ result, error }: { result: TrinityResult
 
         <div className="artifact-grid">
           {result.artifacts.map((a) => (
-            <article key={a.artifact_id} className="artifact-card">
+            <article key={a.artifact_id} className="artifact-card" data-testid={`artifact-${a.type.replace(/[^a-z0-9_-]/gi, '-')}`}>
               <div className="artifact-card-head">
                 <span>ARTIFACT · {a.type.toUpperCase()}</span>
                 <span className="status-pill is-live" style={{ padding: '3px 8px', fontSize: '0.54rem' }}>
@@ -103,7 +103,7 @@ export default function ArtifactPanel({ result, error }: { result: TrinityResult
               </div>
               <div className="artifact-card-foot">
                 <span className="artifact-size">{formatBytes(a.size_bytes)}</span>
-                <a className="btn-download" href={getArtifactUrl(a.artifact_id)} target="_blank" rel="noopener noreferrer" download>
+                <a className="btn-download" data-testid={`artifact-download-${a.type.replace(/[^a-z0-9_-]/gi, '-')}`} href={getArtifactUrl(a.artifact_id)} target="_blank" rel="noopener noreferrer" download>
                   DOWNLOAD
                 </a>
               </div>

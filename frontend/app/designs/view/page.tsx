@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { executeEngine, type TrinityResult } from '@/lib/api/trinity';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { apiErrorMessage, executeEngine, type TrinityResult } from '@/lib/api/trinity';
 import FixInspectExplain from '@/components/trinity/FixInspectExplain';
 
 const API = process.env.NEXT_PUBLIC_TRINITY_API_URL ?? 'http://localhost:8000/api';
@@ -27,10 +27,7 @@ type DesignRecord = Record<string, unknown> & { record_id?: string };
 async function readJson(response: Response): Promise<unknown> {
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    const detail = payload && typeof payload === 'object' && 'detail' in payload
-      ? String((payload as { detail?: unknown }).detail)
-      : `Request failed (${response.status})`;
-    throw new Error(detail);
+    throw new Error(apiErrorMessage(payload, response.status));
   }
   return payload;
 }
@@ -50,6 +47,7 @@ export default function DesignRecordPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const pageRef = useRef<HTMLElement | null>(null);
 
   const load = useCallback(async (id = recordId) => {
     if (!id.trim()) return;
@@ -81,6 +79,9 @@ export default function DesignRecordPage() {
   }, [recordId]);
 
   useEffect(() => {
+    // E2E hydration marker: interactions before this attribute exists would
+    // run against the server shell without React handlers.
+    pageRef.current?.setAttribute('data-hydrated', 'true');
     // Initial async record load; user-driven refreshes use `load`.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load(recordId);
@@ -162,7 +163,7 @@ export default function DesignRecordPage() {
   const warned = checks.filter((check) => check.status === 'WARN');
 
   return (
-    <main className="section-sm">
+    <main ref={pageRef} className="section-sm" data-testid="design-record-page">
       <div className="container" style={{ display: 'grid', gap: 24 }}>
         <header>
           <p className="eyebrow">Design record</p>
@@ -180,35 +181,36 @@ export default function DesignRecordPage() {
               <span>RECORD ID</span>
               <input
                 className="ws-input"
+                data-testid="record-id-input"
                 value={recordId}
                 onChange={(event) => setRecordId(event.target.value)}
                 disabled={busy}
               />
             </label>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button className="btn-generate" type="button" onClick={() => void load()} disabled={busy || !recordId.trim()}>
+              <button className="btn-generate" data-testid="load-record" type="button" onClick={() => void load()} disabled={busy || !recordId.trim()}>
                 LOAD / REFRESH
               </button>
-              <button className="btn-generate" type="button" onClick={() => void buildFromEngines()} disabled={busy}>
+              <button className="btn-generate" data-testid="build-from-engines" type="button" onClick={() => void buildFromEngines()} disabled={busy}>
                 BUILD FROM ENGINES
               </button>
-              <button className="btn-generate" type="button" onClick={() => void saveEditedRecord()} disabled={busy || !recordDraft.trim()}>
+              <button className="btn-generate" data-testid="save-record" type="button" onClick={() => void saveEditedRecord()} disabled={busy || !recordDraft.trim()}>
                 SAVE EDITED FIELDS
               </button>
             </div>
           </div>
         </section>
 
-        {error && <p className="ws-error">{error}</p>}
-        {message && <p className="ws-empty">{message}</p>}
+        {error && <p className="ws-error" data-testid="record-error">{error}</p>}
+        {message && <p className="ws-empty" data-testid="record-message">{message}</p>}
 
-        <section aria-labelledby="record-checks-title">
+        <section aria-labelledby="record-checks-title" data-testid="record-checks">
           <div className="section-head">
             <div>
               <p className="eyebrow">Checks</p>
               <h2 id="record-checks-title">PASS / FAIL + evidence</h2>
             </div>
-            <span className={`status-pill ${report?.overall_status === 'VERIFIED' ? 'is-pass' : 'is-failed'}`}>
+            <span className={`status-pill ${report?.overall_status === 'VERIFIED' ? 'is-pass' : 'is-failed'}`} data-testid="report-status">
               {report?.overall_status ?? 'UNKNOWN'}
             </span>
           </div>
@@ -245,7 +247,7 @@ export default function DesignRecordPage() {
         <section aria-labelledby="verified-report-title">
           <h2 id="verified-report-title">VERIFIED report</h2>
           {reportHtml ? (
-            <iframe title="Rendered verified report" srcDoc={reportHtml} sandbox="" style={{ width: '100%', minHeight: 520, border: '1px solid var(--trinity-gray)' }} />
+            <iframe title="Rendered verified report" data-testid="verified-report" srcDoc={reportHtml} sandbox="" style={{ width: '100%', minHeight: 520, border: '1px solid var(--trinity-gray)' }} />
           ) : (
             <p className="ws-empty">No rendered report loaded.</p>
           )}

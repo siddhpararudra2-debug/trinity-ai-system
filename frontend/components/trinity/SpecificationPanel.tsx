@@ -31,7 +31,7 @@ export default function SpecificationPanel({ result }: { result: TrinityResult |
   const hasData = !!result?.success && parameterRows.length > 0;
 
   return (
-    <section className="spec-panel" aria-labelledby="spec-title">
+    <section className="spec-panel" data-testid="spec-panel" aria-labelledby="spec-title">
       <div className="spec-panel-head">
         <h3 id="spec-title">ENGINEERING SPECIFICATION</h3>
         <span className={`status-pill ${hasData ? 'is-live' : ''}`}>{hasData ? 'LIVE RESULT' : 'AWAITING'}</span>

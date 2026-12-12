@@ -385,7 +385,7 @@ export default function DagRunPanel({
   const outcomeById = new Map(outcomes.map((o) => [o.id, o]));
 
   return (
-    <section className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-4">
+    <section className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-4" data-testid="dag-panel">
       <header className="mb-3 flex items-center justify-between">
         <h3 className="text-sm font-semibold tracking-wide text-zinc-200">
           DAG EXECUTION PIPELINE
@@ -415,6 +415,7 @@ export default function DagRunPanel({
             type="button"
             disabled={busy || nodes.length === 0}
             onClick={run}
+            data-testid="execute-pipeline"
             className="rounded border border-sky-500/70 bg-sky-500/10 px-3 py-1 text-xs font-semibold text-sky-300 hover:bg-sky-500/20 disabled:opacity-40"
           >
             {busy ? "RUNNING…" : "EXECUTE PIPELINE"}
@@ -422,7 +423,7 @@ export default function DagRunPanel({
         </div>
       </header>
 
-      {error && <p className="mb-2 text-xs text-rose-400">{error}</p>}
+      {error && <p className="mb-2 text-xs text-rose-400" data-testid="dag-error">{error}</p>}
       {nodes.length === 0 && <p className="text-xs text-zinc-500">No nodes yet.</p>}
 
       {onNodesChange && (
@@ -430,6 +431,7 @@ export default function DagRunPanel({
           <div className="flex gap-2">
             <input
               type="text"
+              data-testid="plan-input"
               className="dag-plan-input flex-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-sky-600 focus:outline-none"
               value={planText}
               placeholder="Describe a pipeline — e.g. evaluate 2+3, then solve x + that = 10"
@@ -442,6 +444,7 @@ export default function DagRunPanel({
             />
             <button
               type="button"
+              data-testid="plan-button"
               className="dag-plan-btn rounded border border-emerald-500/60 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-40"
               disabled={planning || busy || !planText.trim()}
               onClick={plan}
@@ -450,7 +453,7 @@ export default function DagRunPanel({
             </button>
           </div>
           {planNote && (
-            <p className="dag-plan-status text-[11px] text-zinc-400">
+            <p className="dag-plan-status text-[11px] text-zinc-400" data-testid="plan-note">
               <span className="font-semibold text-zinc-200">{planNote.label}</span>
               {planNote.summary ? ` — ${planNote.summary}` : ""}
             </p>
@@ -471,7 +474,7 @@ export default function DagRunPanel({
           const outcome = outcomeById.get(node.id);
           const status = outcome?.status ?? "pending";
           return (
-            <li key={node.id} className="flex flex-col gap-1">
+            <li key={node.id} className="flex flex-col gap-1" data-testid={`dag-node-${node.id}`}>
               <div
                 className={`flex items-center justify-between rounded-lg border px-3 py-2 text-xs ${statusStyle(
                   outcome ? status : "pending",

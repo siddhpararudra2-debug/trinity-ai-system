@@ -106,16 +106,21 @@ function toTextList(value: unknown): string[] {
     .filter(Boolean);
 }
 
+export function apiErrorMessage(payload: unknown, status: number): string {
+  const body = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+  const errors = Array.isArray(body.errors) ? body.errors : [];
+  const first = errors[0] && typeof errors[0] === 'object' ? errors[0] as Record<string, unknown> : {};
+  if (typeof first.message === 'string' && first.message.trim()) return first.message;
+  if (typeof body.detail === 'string') return body.detail;
+  return `Request failed (${status})`;
+}
+
 function apiError(payload: unknown, status: number): TrinityApiError {
   const body = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
   const errors = Array.isArray(body.errors) ? body.errors : [];
   const first = errors[0] && typeof errors[0] === 'object' ? errors[0] as Record<string, unknown> : {};
   const details = first.details && typeof first.details === 'object' ? first.details as Record<string, unknown> : {};
-  const message = typeof first.message === 'string'
-    ? first.message
-    : typeof body.detail === 'string'
-      ? body.detail
-      : `Request failed (${status})`;
+  const message = apiErrorMessage(payload, status);
   const suggestions = [
     ...toTextList(details.suggestions),
     ...toTextList(details.nearest_parts),

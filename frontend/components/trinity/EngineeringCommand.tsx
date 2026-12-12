@@ -21,6 +21,7 @@ export default function EngineeringCommand({ onResult, onStageChange }: Props) {
   const [stage, setStage] = useState<ExecutionStage>('idle');
   const [busy, setBusy] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const setStaged = (s: ExecutionStage) => {
     setStage(s);
@@ -28,6 +29,10 @@ export default function EngineeringCommand({ onResult, onStageChange }: Props) {
   };
 
   useEffect(() => {
+    // The E2E suite waits for this marker before typing: Next serves the
+    // shell before React hydrates, and a pre-hydration keystroke would not
+    // reach the controlled state.
+    textareaRef.current?.setAttribute('data-hydrated', 'true');
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
     };
@@ -101,6 +106,8 @@ export default function EngineeringCommand({ onResult, onStageChange }: Props) {
             </label>
             <textarea
               id="trinity-requirement"
+              ref={textareaRef}
+              data-testid="requirement-input"
               className="command-textarea"
               value={text}
               onChange={(e) => setText(e.target.value)}
@@ -147,7 +154,7 @@ export default function EngineeringCommand({ onResult, onStageChange }: Props) {
             </div>
             <div className="command-actions">
               <span className="kbd-hint" aria-hidden="true">⌘ ENTER</span>
-              <button className="btn-generate" onClick={run} disabled={busy} type="button" aria-busy={busy} aria-live="polite">
+              <button className="btn-generate" data-testid="generate-requirement" onClick={run} disabled={busy} type="button" aria-busy={busy} aria-live="polite">
                 {busy ? STAGE_LABELS[stage] : 'GENERATE →'}
               </button>
             </div>

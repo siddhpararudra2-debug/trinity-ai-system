@@ -25,7 +25,7 @@ export default function ValidationPanel({ result }: { result: TrinityResult | nu
 
   if (!validation) {
     return (
-      <section className="validation-panel" aria-labelledby="validation-title">
+      <section className="validation-panel" data-testid="validation-panel" aria-labelledby="validation-title">
         <div className="validation-head">
           <h3 id="validation-title">VALIDATION ENGINE</h3>
           <p style={{ margin: '8px 0 0', fontSize: '0.82rem', color: '#6B6B6B', lineHeight: 1.6 }}>
@@ -55,7 +55,7 @@ export default function ValidationPanel({ result }: { result: TrinityResult | nu
   const isWarning = validation.status === 'WARNING';
 
   return (
-    <section className="validation-panel" aria-labelledby="validation-title">
+    <section className="validation-panel" data-testid="validation-panel" aria-labelledby="validation-title">
       <div className="validation-head">
         <h3 id="validation-title">VALIDATION ENGINE</h3>
         <p style={{ margin: '8px 0 0', fontSize: '0.82rem', color: '#6B6B6B', lineHeight: 1.6 }}>

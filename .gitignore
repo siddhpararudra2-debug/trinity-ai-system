@@ -12,6 +12,9 @@
 
 # testing
 /coverage
+/frontend/playwright-report/
+/frontend/test-results/
+/tests/e2e/.mode.json
 
 # next.js
 /frontend/.next/

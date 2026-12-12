@@ -1,0 +1,14 @@
+{
+  "name": "trinity-ai-system-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Playwright end-to-end suite for the Trinity AI workspace",
+  "scripts": {
+    "e2e": "playwright test -c frontend/playwright.config.ts",
+    "e2e:ui": "playwright test -c frontend/playwright.config.ts --ui",
+    "e2e:report": "playwright show-report frontend/playwright-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0"
+  }
+}

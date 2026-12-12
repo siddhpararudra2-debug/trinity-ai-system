@@ -59,3 +59,18 @@ manual check still advised: upload one fixture to an online Gerber viewer and a 
 - `pcb-tools 0.1.6` still opens files with the Python 2 mode `'rU'`; `tools/gerber/validate.py` wraps `builtins.open` to strip only that obsolete flag before importing `gerber`. The shim is test tooling, not an application dependency.
 - The Gerber parser/renderer live entirely under `tools/gerber/` (Python venv + npm dev dependencies) and are gitignored except the scripts and manifests. `tests/test_native_gerber.py` writes to pytest's temporary directory and never rewrites the committed `out/` or `renders/` evidence. The render thickens the 0.05 mm outline stroke to 0.15 mm only for visibility; the exported file keeps 0.05 mm.
 - G25 quantum/collaboration remains blocked pending the user's explicit choice; this native work neither implements nor removes those claims.
+
+## Playwright E2E suite (2026-12-13)
+
+- Mode: **native** — global setup probed `GET /api/health` and got `NATIVE_OK` from `app/native/build/release-vcpkg/Release/Trinity.exe`.
+- Coverage: all seven required user-facing flows are present, one spec each with a success and a failure test; see `tests/e2e/FLOWS.md` for discovery and per-flow details.
+- Counts: **14 total, 14 passed, 0 failed, 0 fixme, 0 skipped.**
+- Three consecutive full runs, `workers=1`, `retries=0`, Chromium only:
+  - Run 1: 14 passed in 2.2m.
+  - Run 2: 14 passed in 2.4m.
+  - Run 3: 14 passed in 2.8m.
+- Commands: `npm run e2e` starts the backend on `127.0.0.1:8011` and Next on `127.0.0.1:3101` with health checks and `reuseExistingServer=false`; `npm run e2e:report` opens `frontend/playwright-report/index.html`.
+- No real LLM or credentials: every provider/API-key variable is blanked for the E2E backend, so the planner test exercises the labeled deterministic-router fallback (`source: deterministic_router`). Engine specs are tagged `@no-native` when `Trinity.exe` is absent, but this run used real native engines.
+- Inspect and verification-report tests seed a real CAD-only `DesignRecord` through the API at test time, so the report truthfully shows `FAILED` with real check findings instead of a committed all-green fixture. The PCB test downloads an actual `.gtl` (RS-274X `%FSLAX` header) and `.kicad_pcb`; the firmware test downloads a real generated source file; CAD downloads are checked for the `glTF` magic and parseable JSON.
+- E2E-only hydration markers (`data-hydrated`) were added to the command textarea and `/designs/view` main; Next serves the shell before React hydrates, and typing before hydration can land in the DOM without reaching controlled state. The tests wait for the marker, and `fillText` selects the existing value before filling because Playwright's `fill` appended to this controlled textarea rather than replacing it.
+- Known app behavior, not a test failure: `/designs/view` still defaults its record id to `g8_reference`, which does not exist in a fresh checkout; the page shows the 404 detail and Next dev logs an unhandled rejection for the initial async load. Tests use seeded record ids. Pre-existing `buildFromEngines` calls `firmware.generate` with the wrong parameter shape (`project` is required), so that page action saves a partial record; it is outside the seven required flows and is not exercised by this suite. G14/G15/G25 remain blocked as recorded above.
