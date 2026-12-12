@@ -68,6 +68,18 @@ def test_step_export_real_when_kernel_available(monkeypatch) -> None:
     if not routes.kernel_info().get("available"):
         # No-kernel environment is covered above; synthetic route test can inject.
         class FakeCAD:
+            # EngineRegistry keys every engine by its protocol-level name.
+            name = "cad"
+            version = "test"
+            capabilities = ("export",)
+
+            def describe(self):
+                return {
+                    "name": self.name,
+                    "version": self.version,
+                    "capabilities": list(self.capabilities),
+                }
+
             def execute_export(self, _params):
                 from src.engines.base import EngineResult
                 from pathlib import Path
