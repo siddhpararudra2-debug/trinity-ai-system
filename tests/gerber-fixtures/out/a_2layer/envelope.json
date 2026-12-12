@@ -1,0 +1,43 @@
+{
+  "success": true,
+  "validation_status": "VALIDATED",
+  "project": "fixture_a_2layer",
+  "component_count": 3,
+  "net_count": 2,
+  "track_count": 4,
+  "via_count": 0,
+  "zone_count": 0,
+  "drill_hole_count": 0,
+  "artifacts": [
+    {
+      "type": "gerber_B_Cu",
+      "file": "fixture_a_2layer-B_Cu.gbl",
+      "bytes": 235
+    },
+    {
+      "type": "gerber_B_Mask",
+      "file": "fixture_a_2layer-B_Mask.gbs",
+      "bytes": 172
+    },
+    {
+      "type": "gerber_Edge_Cuts",
+      "file": "fixture_a_2layer-Edge_Cuts.gko",
+      "bytes": 190
+    },
+    {
+      "type": "gerber_F_Cu",
+      "file": "fixture_a_2layer-F_Cu.gtl",
+      "bytes": 385
+    },
+    {
+      "type": "gerber_F_Mask",
+      "file": "fixture_a_2layer-F_Mask.gts",
+      "bytes": 227
+    },
+    {
+      "type": "gerber_F_Silkscreen",
+      "file": "fixture_a_2layer-F_Silkscreen.gto",
+      "bytes": 305
+    }
+  ]
+}

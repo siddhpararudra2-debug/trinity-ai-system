@@ -1,0 +1,10 @@
+{
+  "name": "trinity-gerber-tools",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Local Gerber rendering tools for Trinity fixtures (not shipped with the app)",
+  "devDependencies": {
+    "@tracespace/cli": "^4.2.8",
+    "sharp": "^0.35.6"
+  }
+}

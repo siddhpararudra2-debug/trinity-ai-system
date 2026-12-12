@@ -1,0 +1,14 @@
+M48
+;DRILL file fixture_c_pour_rounded
+;FORMAT={-:-/ absolute / metric / decimal}
+FMAT,2
+METRIC,TZ
+T1C0.400
+%
+G90
+G05
+T1
+X25.000Y10.000
+X25.000Y30.000
+T0
+M30

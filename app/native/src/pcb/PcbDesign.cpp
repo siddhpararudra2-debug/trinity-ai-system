@@ -150,7 +150,8 @@ core::Json FootprintPad::toJson() const {
                       {"pos_mm", posMm.toJson()},
                       {"size_mm", sizeMm.toJson()},
                       {"shape", shape},
-                      {"kind", kind}};
+                      {"kind", kind},
+                      {"drill_mm", drillMm}};
 }
 
 FootprintPad FootprintPad::fromJson(const core::Json& json) {
@@ -164,6 +165,7 @@ FootprintPad FootprintPad::fromJson(const core::Json& json) {
     }
     out.shape = json.value("shape", "rect");
     out.kind = json.value("kind", "smd");
+    out.drillMm = json.value("drill_mm", 0.0);
     return out;
 }
 
@@ -217,6 +219,7 @@ core::Json BoardOutline::toJson() const {
     return core::Json{{"width_mm", widthMm},
                       {"height_mm", heightMm},
                       {"thickness_mm", thicknessMm},
+                      {"corner_radius_mm", cornerRadiusMm},
                       {"origin_mm", originMm.toJson()},
                       {"layers", layersJson}};
 }
@@ -226,6 +229,7 @@ BoardOutline BoardOutline::fromJson(const core::Json& json) {
     out.widthMm = json.value("width_mm", 0.0);
     out.heightMm = json.value("height_mm", 0.0);
     out.thicknessMm = json.value("thickness_mm", 1.6);
+    out.cornerRadiusMm = json.value("corner_radius_mm", 0.0);
     if (json.contains("origin_mm")) {
         out.originMm = Vec2::fromJson(json["origin_mm"]);
     }
@@ -279,6 +283,50 @@ TrackSegment TrackSegment::fromJson(const core::Json& json) {
     return out;
 }
 
+core::Json Via::toJson() const {
+    return core::Json{{"x_mm", xMm},
+                      {"y_mm", yMm},
+                      {"diameter_mm", diameterMm},
+                      {"drill_mm", drillMm},
+                      {"net", net}};
+}
+
+Via Via::fromJson(const core::Json& json) {
+    Via out;
+    out.xMm = json.value("x_mm", 0.0);
+    out.yMm = json.value("y_mm", 0.0);
+    out.diameterMm = json.value("diameter_mm", 0.8);
+    out.drillMm = json.value("drill_mm", 0.4);
+    out.net = json.value("net", "");
+    return out;
+}
+
+core::Json Zone::toJson() const {
+    core::Json pointJson = core::Json::array();
+    for (const auto& point : points) {
+        pointJson.push_back(point.toJson());
+    }
+    return core::Json{{"net", net},
+                      {"layer", layer},
+                      {"clearance_mm", clearanceMm},
+                      {"points", pointJson}};
+}
+
+Zone Zone::fromJson(const core::Json& json) {
+    Zone out;
+    out.net = json.value("net", "");
+    out.layer = json.value("layer", "B.Cu");
+    out.clearanceMm = json.value("clearance_mm", 0.2);
+    if (json.contains("points") && json["points"].is_array()) {
+        for (const auto& item : json["points"]) {
+            if (item.is_object()) {
+                out.points.push_back(Vec2::fromJson(item));
+            }
+        }
+    }
+    return out;
+}
+
 core::Json PcbDesign::toJson() const {
     core::Json comps = core::Json::array();
     for (const auto& comp : components) {
@@ -304,10 +352,20 @@ core::Json PcbDesign::toJson() const {
     for (const auto& track : tracks) {
         trackJson.push_back(track.toJson());
     }
+    core::Json viaJson = core::Json::array();
+    for (const auto& via : vias) {
+        viaJson.push_back(via.toJson());
+    }
+    core::Json zoneJson = core::Json::array();
+    for (const auto& zone : zones) {
+        zoneJson.push_back(zone.toJson());
+    }
     return core::Json{{"board", board.toJson()},
                       {"components", comps},
                       {"nets", netJson},
                       {"tracks", trackJson},
+                      {"vias", viaJson},
+                      {"zones", zoneJson},
                       {"footprints", fpJson},
                       {"placements", placeJson},
                       {"rules", rulesJson},
@@ -332,6 +390,16 @@ PcbDesign PcbDesign::fromJson(const core::Json& json) {
     if (json.contains("tracks") && json["tracks"].is_array()) {
         for (const auto& item : json["tracks"]) {
             out.tracks.push_back(TrackSegment::fromJson(item));
+        }
+    }
+    if (json.contains("vias") && json["vias"].is_array()) {
+        for (const auto& item : json["vias"]) {
+            out.vias.push_back(Via::fromJson(item));
+        }
+    }
+    if (json.contains("zones") && json["zones"].is_array()) {
+        for (const auto& item : json["zones"]) {
+            out.zones.push_back(Zone::fromJson(item));
         }
     }
     if (json.contains("footprints") && json["footprints"].is_object()) {

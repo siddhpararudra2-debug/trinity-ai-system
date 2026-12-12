@@ -87,6 +87,7 @@ struct FootprintPad {
     Vec2 sizeMm;
     std::string shape = "rect";  // "rect" | "circle" | "oval"
     std::string kind = "smd";  // "smd" | "thru_hole"
+    double drillMm = 0.0;  // finished hole diameter for thru_hole pads
 
     core::Json toJson() const;
     static FootprintPad fromJson(const core::Json& json);
@@ -117,6 +118,7 @@ struct BoardOutline {
     double widthMm = 0.0;
     double heightMm = 0.0;
     double thicknessMm = 1.6;
+    double cornerRadiusMm = 0.0;  // rounded board corners, 0 = square
     Vec2 originMm{0.0, 0.0};
     std::vector<std::string> layers = {"F.Cu", "B.Cu"};
 
@@ -148,11 +150,39 @@ struct TrackSegment {
     static TrackSegment fromJson(const core::Json& json);
 };
 
+/// A plated through via connecting the two copper layers. Vias are
+/// manufacturing geometry: the Gerber exporter flashes `diameter_mm` on both
+/// copper layers and records `drill_mm` in the plated drill file.
+struct Via {
+    double xMm = 0.0;
+    double yMm = 0.0;
+    double diameterMm = 0.8;
+    double drillMm = 0.4;
+    std::string net;
+
+    core::Json toJson() const;
+    static Via fromJson(const core::Json& json);
+};
+
+/// A filled copper polygon on one layer (a zone/pour). Points are board
+/// coordinates in millimetres; the polygon is implicitly closed.
+struct Zone {
+    std::string net;
+    std::string layer = "B.Cu";
+    std::vector<Vec2> points;
+    double clearanceMm = 0.2;
+
+    core::Json toJson() const;
+    static Zone fromJson(const core::Json& json);
+};
+
 struct PcbDesign {
     BoardOutline board;
     std::vector<Component> components;
     std::vector<Net> nets;
     std::vector<TrackSegment> tracks;
+    std::vector<Via> vias;
+    std::vector<Zone> zones;
     std::map<std::string, Footprint> footprints;  // preset copies used
     std::vector<Placement> placements;
     std::vector<DesignRule> rules = {DesignRule{"default"}};

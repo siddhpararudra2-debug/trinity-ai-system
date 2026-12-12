@@ -1,0 +1,48 @@
+{
+  "success": true,
+  "validation_status": "VALIDATED",
+  "project": "fixture_b_drills",
+  "component_count": 2,
+  "net_count": 2,
+  "track_count": 0,
+  "via_count": 2,
+  "zone_count": 0,
+  "drill_hole_count": 6,
+  "artifacts": [
+    {
+      "type": "gerber_B_Cu",
+      "file": "fixture_b_drills-B_Cu.gbl",
+      "bytes": 285
+    },
+    {
+      "type": "gerber_B_Mask",
+      "file": "fixture_b_drills-B_Mask.gbs",
+      "bytes": 217
+    },
+    {
+      "type": "gerber_Edge_Cuts",
+      "file": "fixture_b_drills-Edge_Cuts.gko",
+      "bytes": 190
+    },
+    {
+      "type": "gerber_F_Cu",
+      "file": "fixture_b_drills-F_Cu.gtl",
+      "bytes": 285
+    },
+    {
+      "type": "gerber_F_Mask",
+      "file": "fixture_b_drills-F_Mask.gts",
+      "bytes": 217
+    },
+    {
+      "type": "gerber_F_Silkscreen",
+      "file": "fixture_b_drills-F_Silkscreen.gto",
+      "bytes": 503
+    },
+    {
+      "type": "drill",
+      "file": "fixture_b_drills-PTH.drl",
+      "bytes": 222
+    }
+  ]
+}

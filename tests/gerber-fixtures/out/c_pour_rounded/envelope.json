@@ -1,0 +1,48 @@
+{
+  "success": true,
+  "validation_status": "VALIDATED",
+  "project": "fixture_c_pour_rounded",
+  "component_count": 2,
+  "net_count": 2,
+  "track_count": 0,
+  "via_count": 2,
+  "zone_count": 1,
+  "drill_hole_count": 2,
+  "artifacts": [
+    {
+      "type": "gerber_B_Cu",
+      "file": "fixture_c_pour_rounded-B_Cu.gbl",
+      "bytes": 389
+    },
+    {
+      "type": "gerber_B_Mask",
+      "file": "fixture_c_pour_rounded-B_Mask.gbs",
+      "bytes": 178
+    },
+    {
+      "type": "gerber_Edge_Cuts",
+      "file": "fixture_c_pour_rounded-Edge_Cuts.gko",
+      "bytes": 1234
+    },
+    {
+      "type": "gerber_F_Cu",
+      "file": "fixture_c_pour_rounded-F_Cu.gtl",
+      "bytes": 246
+    },
+    {
+      "type": "gerber_F_Mask",
+      "file": "fixture_c_pour_rounded-F_Mask.gts",
+      "bytes": 178
+    },
+    {
+      "type": "gerber_F_Silkscreen",
+      "file": "fixture_c_pour_rounded-F_Silkscreen.gto",
+      "bytes": 215
+    },
+    {
+      "type": "drill",
+      "file": "fixture_c_pour_rounded-PTH.drl",
+      "bytes": 158
+    }
+  ]
+}

@@ -110,12 +110,38 @@ Python entry: `src/engines/pcb/` (fallback) or `NativeBridgeEngine("pcb")`.
 | `validate` | `validate_design` | `design` | — | `passed`, `rules[]`, `message`. |
 | `add_net` | `add_net` | `design`, `name`, `pins: ["REF.PIN"]` | — | upgraded `design` with the new net and pin net names. |
 | `add_track` | `add_track` | `design`, `net`, `from: {x,y}`, `to: {x,y}`, `width_mm` | `layer` (`F.Cu`/`B.Cu`) | upgraded `design` plus the new `track`. `from`/`to` only; `start`/`end` are not accepted. |
-| `export` | `export` | `design` | `project` | Refuses a design that fails DRC. Emits `kicad_pcb`, `gerber_F_Cu`, `gerber_Edge_Cuts`, and design JSON artifacts. |
+| `export` | `export` | `design` | `project` | Refuses a design that fails DRC. Emits `kicad_pcb`, `json`, the six standard Gerbers (`F_Cu` `.gtl`, `B_Cu` `.gbl`, `F_Mask` `.gts`, `B_Mask` `.gbs`, `F_Silkscreen` `.gto`, `Edge_Cuts` `.gko`) and `PTH_Drill` `.drl` when holes exist. |
 
 Fixture: `tests/native-fixtures/pcb/` (`01_create_board` … `08_export`
 walk: create, unwired validation, three nets, one track, wired validation,
 export). Failure semantics: an unwired power pin is a real DRC failure, not a
 warning; export then returns no files.
+
+Gerber contract (RS-274X `%FSLAX46Y46*%` + `%MOMM*%`, absolute,
+int64 micro-millimetres):
+
+- `F_Cu` / `B_Cu`: tracks, SMD pads on their own side, all through-hole pads
+  and vias on both copper layers, and `G36`/`G37` copper zones.
+- `F_Mask` / `B_Mask`: pad openings expanded by 0.1 mm per side.
+- `F_Silkscreen`: top-side body outlines at 0.12 mm, clipped away from every
+  top mask opening so silk never sits on exposed copper.
+- `Edge_Cuts`: 0.05 mm closed outline; `corner_radius_mm > 0` is approximated
+  with 12 arc segments per quarter.
+- `PTH_Drill`: Excellon `METRIC,TZ`, one tool per drill diameter; emitted
+  only when the design has through-hole pads or vias.
+
+The design IR round-trips `board.corner_radius_mm`,
+`footprint.pads[].drill_mm`, `vias[]` (`x_mm`, `y_mm`, `diameter_mm`,
+`drill_mm`, `net`) and `zones[]` (`net`, `layer`, `points[]`,
+`clearance_mm`). Bottom-side SMD pads are mirrored in X before rotation;
+through-hole pads and vias flash on both copper layers.
+
+Fabrication fixtures: `tests/gerber-fixtures/src/{a_2layer,b_drills,c_pour_rounded}.json`
+export through the real binary into `tests/gerber-fixtures/out/<name>/`
+(committed), are parsed independently with `pcb-tools`, and are rendered to
+`tests/gerber-fixtures/renders/<name>.png`. `tests/test_native_gerber.py`
+reruns the loop; `tests/gerber-fixtures/REPORT.md` records the visual
+findings and limitations.
 
 ### firmware
 

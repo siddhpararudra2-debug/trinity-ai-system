@@ -11,6 +11,10 @@
     "kicad_pcb",
     "json",
     "gerber_F_Cu",
+    "gerber_B_Cu",
+    "gerber_F_Mask",
+    "gerber_B_Mask",
+    "gerber_F_Silkscreen",
     "gerber_Edge_Cuts"
   ],
   "pending_files_exist": true

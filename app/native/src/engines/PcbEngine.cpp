@@ -775,7 +775,7 @@ EngineResult PcbEngine::executeExport(const EngineRequest& request) {
                                              "engines");
         }
     }
-    // Manufacturing output: RS-274X Gerber (copper + board outline).
+    // Manufacturing output: the standard two-layer Gerber + drill set.
     pcb::GerberExport gerber = pcb::exportGerber(design, projectName);
     if (!gerber.ok) {
         throw core::EngineExecutionError("Gerber export failed: " + gerber.error, {},
@@ -796,23 +796,41 @@ EngineResult PcbEngine::executeExport(const EngineRequest& request) {
                 "Failed while writing Gerber artifact " + layer.fileName, {},
                 "engines");
         }
-        gerberFiles.emplace_back(gerberPath.string(), layer.name);
+        gerberFiles.emplace_back(
+            gerberPath.string(),
+            layer.isDrill ? std::string("drill") : "gerber_" + layer.name);
     }
     EngineResult out = successResult(request, core::Json::object());
     out.pendingArtifacts.emplace_back(kicadPath, "kicad_pcb");
     out.pendingArtifacts.emplace_back(jsonPath, "json");
-    for (const auto& [path, layerName] : gerberFiles) {
-        out.pendingArtifacts.emplace_back(path, "gerber_" + layerName);
+    for (const auto& [path, artifactType] : gerberFiles) {
+        out.pendingArtifacts.emplace_back(path, artifactType);
     }
     core::Json layerList = core::Json::array();
     for (const auto& layer : gerber.layers) {
         layerList.push_back(layer.toJson());
+    }
+    int drillHoles = 0;
+    for (const auto& layer : gerber.layers) {
+        if (!layer.isDrill) continue;
+        for (size_t i = 0; i < layer.content.size(); ++i) {
+            if (layer.content[i] != '\n') continue;
+            const size_t next = i + 1;
+            if (next < layer.content.size() &&
+                (layer.content[next] == 'X' ||
+                 layer.content[next] == 'Y')) {
+                ++drillHoles;
+            }
+        }
     }
     out.result = {{"project", projectName},
                   {"design", design.toJson()},
                   {"component_count", static_cast<int>(design.components.size())},
                   {"net_count", static_cast<int>(design.nets.size())},
                   {"track_count", static_cast<int>(design.tracks.size())},
+                  {"via_count", static_cast<int>(design.vias.size())},
+                  {"zone_count", static_cast<int>(design.zones.size())},
+                  {"drill_hole_count", drillHoles},
                   {"gerber_layers", layerList}};
     out.validation = validate(out);
     core::Logger::instance().info(

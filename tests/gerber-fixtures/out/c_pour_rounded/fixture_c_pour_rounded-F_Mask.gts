@@ -1,0 +1,11 @@
+G04 project fixture_c_pour_rounded solder mask F_Mask*
+%MOMM*%
+%LPD*%
+%FSLAX46Y46*%
+G01*
+%ADD10R,1.100000X1.100000*%
+D10*
+X14200000Y20000000D03*
+D10*
+X15800000Y20000000D03*
+M02*

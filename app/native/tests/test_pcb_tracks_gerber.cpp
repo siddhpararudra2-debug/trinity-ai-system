@@ -175,11 +175,21 @@ TEST_CASE("gerber file has RS-274X headers, apertures, draws and flashes") {
     design.tracks.push_back(track("netB", 1.0, 5.0, 9.5, 5.0, 0.5));
     const auto gerber = trinity::pcb::exportGerber(design, "demo");
     REQUIRE(gerber.ok);
-    REQUIRE(gerber.layers.size() == 2);
-    const std::string& copper = gerber.layers[0].content;
+    REQUIRE(gerber.layers.size() == 6);
     CHECK(gerber.layers[0].name == "F_Cu");
-    CHECK(gerber.layers[0].fileName == "demo-F_Cu.gbr");
-    CHECK(copper.find("%FSLAX26Y26*%") != std::string::npos);
+    CHECK(gerber.layers[0].fileName == "demo-F_Cu.gtl");
+    CHECK(gerber.layers[1].name == "B_Cu");
+    CHECK(gerber.layers[1].fileName == "demo-B_Cu.gbl");
+    CHECK(gerber.layers[2].name == "F_Mask");
+    CHECK(gerber.layers[2].fileName == "demo-F_Mask.gts");
+    CHECK(gerber.layers[3].name == "B_Mask");
+    CHECK(gerber.layers[3].fileName == "demo-B_Mask.gbs");
+    CHECK(gerber.layers[4].name == "F_Silkscreen");
+    CHECK(gerber.layers[4].fileName == "demo-F_Silkscreen.gto");
+    CHECK(gerber.layers[5].name == "Edge_Cuts");
+    CHECK(gerber.layers[5].fileName == "demo-Edge_Cuts.gko");
+    const std::string& copper = gerber.layers[0].content;
+    CHECK(copper.find("%FSLAX46Y46*%") != std::string::npos);
     CHECK(copper.find("%MOMM*%") != std::string::npos);
     CHECK(copper.find("%LPD*%") != std::string::npos);
     CHECK(copper.find("%ADD10C,0.250000*%") != std::string::npos);
@@ -187,17 +197,130 @@ TEST_CASE("gerber file has RS-274X headers, apertures, draws and flashes") {
     CHECK(copper.find("D02*") != std::string::npos);
     CHECK(copper.find("D01*") != std::string::npos);
     // One pad flash: U1 placed at (10,10) with the pad at its origin,
-    // so the flash lands at exactly 10.0 mm → 1e4-axis 100000.
-    CHECK(copper.find("X100000Y100000D03*") != std::string::npos);
+    // so the flash lands at exactly 10.0 mm -> 1e6-axis 10000000.
+    CHECK(copper.find("X10000000Y10000000D03*") != std::string::npos);
     CHECK(copper.rfind("M02*") == copper.size() - std::string("M02*\n").size());
+
+    // Bottom copper has no tracks or top-side pads, but is still a valid
+    // (header-only) file so the fabrication set is complete.
+    CHECK(gerber.layers[1].content.find("%FSLAX46Y46*%") != std::string::npos);
+    CHECK(gerber.layers[1].content.find("D03*") == std::string::npos);
+    // Solder masks carry the pad openings, expanded by 0.1 mm per side.
+    CHECK(gerber.layers[2].content.find("%ADD10R,0.700000X1.000000*%") !=
+          std::string::npos);
+    CHECK(gerber.layers[2].content.find("X10000000Y10000000D03*") !=
+          std::string::npos);
+    // Top silk draws the 3 x 3 mm body outline.
+    CHECK(gerber.layers[4].content.find("%ADD10C,0.120000*%") !=
+          std::string::npos);
+    CHECK(gerber.layers[4].content.find("D01*") != std::string::npos);
     // One outline aperture + 4 D01 draws on Edge.Cuts.
-    const std::string& edge = gerber.layers[1].content;
-    CHECK(gerber.layers[1].name == "Edge_Cuts");
-    CHECK(gerber.layers[1].fileName == "demo-Edge_Cuts.gbr");
+    const std::string& edge = gerber.layers[5].content;
+    CHECK(edge.find("%ADD10C,0.050000*%") != std::string::npos);
     CHECK(edge.rfind("M02*") == edge.size() - std::string("M02*\n").size());
     std::string problem;
-    CHECK(trinity::pcb::verifyGerber(copper, problem));
-    CHECK(trinity::pcb::verifyGerber(gerber.layers[1].content, problem));
+    for (const auto& layer : gerber.layers) {
+        CHECK(trinity::pcb::verifyGerber(layer.content, problem));
+    }
+}
+
+TEST_CASE("top silkscreen is clipped away from exposed pads") {
+    trinity::pcb::PcbDesign design = simpleDesign();
+    design.footprints["SOT-23"].heightMm = 1.0;  // 3.0 x 1.0 body, pad 0.5 x 0.8
+    const auto gerber = trinity::pcb::exportGerber(design, "demo");
+    REQUIRE(gerber.ok);
+    const std::string& silk = gerber.layers[4].content;
+    // The pad opening (0.5 x 0.8) grown by the 0.1 mm mask expansion and half
+    // the 0.12 mm silk stroke blocks world x [9.59, 10.41], y [9.44, 10.56].
+    // The top/bottom body edges at y = 10 +/- 0.5 must be split, not run
+    // straight across the pad.
+    CHECK(silk.find("X11500000Y10500000D02*\nX8500000Y10500000D01*") ==
+          std::string::npos);
+    CHECK(silk.find("X11500000Y10500000D02*\nX10410000Y10500000D01*") !=
+          std::string::npos);
+    CHECK(silk.find("X9590000Y10500000D02*\nX8500000Y10500000D01*") !=
+          std::string::npos);
+    CHECK(silk.find("X8500000Y9500000D02*\nX9590000Y9500000D01*") !=
+          std::string::npos);
+    CHECK(silk.find("X10410000Y9500000D02*\nX11500000Y9500000D01*") !=
+          std::string::npos);
+    size_t draws = 0;
+    size_t pos = 0;
+    while ((pos = silk.find("D01*", pos)) != std::string::npos) {
+        ++draws;
+        pos += 4;
+    }
+    CHECK(draws == 6);  // two split horizontals + two full vertical sides
+    std::string problem;
+    CHECK(trinity::pcb::verifyGerber(silk, problem));
+}
+
+TEST_CASE("gerber export emits vias, copper zone, drill and rounded outline") {
+    trinity::pcb::PcbDesign design = simpleDesign();
+    design.board.cornerRadiusMm = 2.0;
+    design.footprints["SOT-23"].pads[0].kind = "thru_hole";
+    design.footprints["SOT-23"].pads[0].drillMm = 0.3;
+    trinity::pcb::Via via;
+    via.xMm = 5.0;
+    via.yMm = 5.0;
+    via.diameterMm = 0.8;
+    via.drillMm = 0.4;
+    via.net = "netA";
+    design.vias.push_back(via);
+    trinity::pcb::Zone zone;
+    zone.net = "netA";
+    zone.layer = "B.Cu";
+    zone.points = {{1.0, 1.0}, {28.0, 1.0}, {28.0, 38.0}, {1.0, 38.0}};
+    design.zones.push_back(zone);
+
+    // IR round-trip keeps the new fields.
+    const auto restored = trinity::pcb::PcbDesign::fromJson(design.toJson());
+    CHECK(restored.board.cornerRadiusMm == doctest::Approx(2.0));
+    REQUIRE(restored.vias.size() == 1);
+    CHECK(restored.vias[0].drillMm == doctest::Approx(0.4));
+    REQUIRE(restored.zones.size() == 1);
+    CHECK(restored.zones[0].points.size() == 4);
+
+    const auto gerber = trinity::pcb::exportGerber(design, "demo");
+    REQUIRE(gerber.ok);
+    REQUIRE(gerber.layers.size() == 7);
+    const auto& bottom = gerber.layers[1].content;
+    CHECK(bottom.find("G36*") != std::string::npos);
+    CHECK(bottom.find("G37*") != std::string::npos);
+    CHECK(bottom.find("X1000000Y1000000D02*") != std::string::npos);
+    // Via flash (5 mm) and through-hole pad flash (10 mm) on both coppers.
+    CHECK(bottom.find("X5000000Y5000000D03*") != std::string::npos);
+    CHECK(gerber.layers[0].content.find("X5000000Y5000000D03*") !=
+          std::string::npos);
+    CHECK(gerber.layers[0].content.find("X10000000Y10000000D03*") !=
+          std::string::npos);
+    // Rounded outline uses many short segments, not just four corners.
+    const auto& edge = gerber.layers[5].content;
+    size_t draws = 0;
+    size_t pos = 0;
+    while ((pos = edge.find("D01*", pos)) != std::string::npos) {
+        ++draws;
+        pos += 4;
+    }
+    CHECK(draws > 4);
+    // Drill file holds the TH pad and the via.
+    CHECK(gerber.layers[6].name == "PTH_Drill");
+    CHECK(gerber.layers[6].fileName == "demo-PTH.drl");
+    CHECK(gerber.layers[6].isDrill);
+    const auto& drill = gerber.layers[6].content;
+    CHECK(drill.find("M48") == 0);
+    CHECK(drill.find("METRIC,TZ") != std::string::npos);
+    CHECK(drill.find("T1C0.300") != std::string::npos);
+    CHECK(drill.find("T2C0.400") != std::string::npos);
+    CHECK(drill.find("X10.000Y10.000") != std::string::npos);
+    CHECK(drill.find("X5.000Y5.000") != std::string::npos);
+    std::string problem;
+    CHECK(trinity::pcb::verifyDrill(drill, problem));
+    for (const auto& layer : gerber.layers) {
+        if (!layer.isDrill) {
+            CHECK(trinity::pcb::verifyGerber(layer.content, problem));
+        }
+    }
 }
 
 TEST_CASE("gerber self-verification rejects malformed output") {

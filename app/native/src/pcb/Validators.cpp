@@ -109,6 +109,23 @@ validation::ValidationResult validatePcbDesign(const PcbDesign& design) {
                 "Board thickness must be in (0, 10] mm",
                 {{"thickness_mm", design.board.thicknessMm}});
     }
+    {
+        const double maxRadius =
+            std::min(design.board.widthMm, design.board.heightMm) / 2.0;
+        if (std::isfinite(design.board.cornerRadiusMm) &&
+            design.board.cornerRadiusMm >= 0.0 &&
+            design.board.cornerRadiusMm <= maxRadius + 1e-9) {
+            addRule(out, "board.corner_radius", validation::Severity::Info, true,
+                    "Board corner radius fits the outline",
+                    {{"corner_radius_mm", design.board.cornerRadiusMm}});
+        } else {
+            ok = false;
+            addRule(out, "board.corner_radius", validation::Severity::Error, false,
+                    "Board corner radius must be in [0, min(width, height)/2]",
+                    {{"corner_radius_mm", design.board.cornerRadiusMm},
+                     {"max_mm", maxRadius}});
+        }
+    }
 
     // --- Reference / pin uniqueness ---
     {
@@ -248,6 +265,97 @@ validation::ValidationResult validatePcbDesign(const PcbDesign& design) {
                 addRule(out, "placement.present", validation::Severity::Warning, true,
                         "Component '" + comp.ref + "' has no placement yet",
                         {{"ref", comp.ref}});
+            }
+        }
+    }
+
+    // --- Vias, plated pads, and copper zones ---
+    {
+        const double ox = design.board.originMm.x;
+        const double oy = design.board.originMm.y;
+        for (const auto& via : design.vias) {
+            const std::string label =
+                "(" + std::to_string(via.xMm) + "," + std::to_string(via.yMm) + ")";
+            if (!std::isfinite(via.xMm) || !std::isfinite(via.yMm) ||
+                !std::isfinite(via.diameterMm) || !std::isfinite(via.drillMm) ||
+                via.diameterMm <= 0.0 || via.drillMm <= 0.0 ||
+                via.drillMm >= via.diameterMm) {
+                ok = false;
+                addRule(out, "via.geometry", validation::Severity::Error, false,
+                        "Via " + label + " needs positive drill < diameter",
+                        {{"x_mm", via.xMm}, {"y_mm", via.yMm}});
+                continue;
+            }
+            if (via.xMm - via.diameterMm / 2.0 < ox - 1e-9 ||
+                via.yMm - via.diameterMm / 2.0 < oy - 1e-9 ||
+                via.xMm + via.diameterMm / 2.0 >
+                    ox + design.board.widthMm + 1e-9 ||
+                via.yMm + via.diameterMm / 2.0 >
+                    oy + design.board.heightMm + 1e-9) {
+                ok = false;
+                addRule(out, "via.in_bounds", validation::Severity::Error, false,
+                        "Via " + label + " leaves the board",
+                        {{"x_mm", via.xMm}, {"y_mm", via.yMm}});
+            }
+            if (!via.net.empty() && design.findNet(via.net) == nullptr) {
+                ok = false;
+                addRule(out, "via.net_known", validation::Severity::Error, false,
+                        "Via " + label + " references unknown net '" + via.net + "'",
+                        {{"net", via.net}});
+            }
+        }
+        for (const auto& place : design.placements) {
+            const Component* comp = design.findComponent(place.ref);
+            if (comp == nullptr) continue;
+            const auto fp = design.footprints.find(comp->footprint);
+            if (fp == design.footprints.end()) continue;
+            for (const auto& pad : fp->second.pads) {
+                if (pad.kind != "thru_hole") continue;
+                const double smallest = std::min(pad.sizeMm.x, pad.sizeMm.y);
+                if (!std::isfinite(pad.drillMm) || pad.drillMm <= 0.0 ||
+                    pad.drillMm >= smallest) {
+                    ok = false;
+                    addRule(out, "footprint.pad_drill",
+                            validation::Severity::Error, false,
+                            "Through-hole pad '" + comp->ref + "." + pad.number +
+                                "' needs 0 < drill < pad size",
+                            {{"ref", comp->ref}, {"pad", pad.number}});
+                }
+            }
+        }
+        for (const auto& zone : design.zones) {
+            if (zone.points.size() < 3) {
+                ok = false;
+                addRule(out, "zone.geometry", validation::Severity::Error, false,
+                        "Zone on '" + zone.layer + "' needs at least 3 points",
+                        {{"net", zone.net}, {"points", zone.points.size()}});
+                continue;
+            }
+            if (zone.layer != "F.Cu" && zone.layer != "B.Cu") {
+                ok = false;
+                addRule(out, "zone.layer", validation::Severity::Error, false,
+                        "Zone layer must be 'F.Cu' or 'B.Cu'",
+                        {{"layer", zone.layer}});
+            }
+            if (!zone.net.empty() && design.findNet(zone.net) == nullptr) {
+                ok = false;
+                addRule(out, "zone.net_known", validation::Severity::Error, false,
+                        "Zone references unknown net '" + zone.net + "'",
+                        {{"net", zone.net}});
+            }
+            for (const auto& point : zone.points) {
+                if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
+                    point.x < ox - 1e-9 || point.y < oy - 1e-9 ||
+                    point.x > ox + design.board.widthMm + 1e-9 ||
+                    point.y > oy + design.board.heightMm + 1e-9) {
+                    ok = false;
+                    addRule(out, "zone.in_bounds", validation::Severity::Error,
+                            false, "Zone point leaves the board",
+                            {{"net", zone.net},
+                             {"x_mm", point.x},
+                             {"y_mm", point.y}});
+                    break;
+                }
             }
         }
     }

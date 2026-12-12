@@ -1,10 +1,9 @@
-﻿=== native clean build 2026-12-12T21:56:14.9109146+05:30 ===
+﻿=== native clean build 2026-12-12T23:08:04.0988389+05:30 ===
 repo: C:\Users\rudra\Desktop\trinity ai\trinity-ai-system
 cmake: C:\Program Files\CMake\bin\cmake.exe
 toolchain: cmake version 4.4.4
 vcpkg: C:\Users\rudra\vcpkg
 qt: C:\Qt\6.8.3\msvc2022_64
-==> removing previous temp tree: C:\Users\rudra\AppData\Local\Temp\opencode\trinity-native-clean
 ==> copying source to clean temp tree
 
 ==> cmake configure (Visual Studio 17 2022 x64, Release)
@@ -21,31 +20,31 @@ The following packages will be built and installed:
   * vcpkg-get-python-packages:x64-windows@2025-04-05
   * zlib:x64-windows@1.3.2#2
 Additional packages (*) will be modified to complete this operation.
-Restored 8 package(s) from C:\Users\rudra\AppData\Local\vcpkg\archives in 1.3 s. Use --debug to see more details.
+Restored 8 package(s) from C:\Users\rudra\AppData\Local\vcpkg\archives in 1.4 s. Use --debug to see more details.
 Installing 1/8 vcpkg-cmake-config:x64-windows@2026-07-21...
 vcpkg-cmake-config:x64-windows@2026-07-21 package ABI: 5ac8d32fc5e40d251da9cd58d182d02a5edc1f3b8d18d19951e405c7be2e7909
-Elapsed time to handle vcpkg-cmake-config:x64-windows: 42.4 ms
+Elapsed time to handle vcpkg-cmake-config:x64-windows: 73.7 ms
 Installing 2/8 vcpkg-cmake:x64-windows@2025-08-07...
 vcpkg-cmake:x64-windows@2025-08-07 package ABI: 6c030987ebbab054896ccf22a65d59c5b713491d6cabf848c3c5ff09255687cc
-Elapsed time to handle vcpkg-cmake:x64-windows: 41.1 ms
+Elapsed time to handle vcpkg-cmake:x64-windows: 57 ms
 Installing 3/8 zlib:x64-windows@1.3.2#2...
 zlib:x64-windows@1.3.2#2 package ABI: 3e3d8ec09ab03e592b65eecc4503bc47bda531399aff5cc07014e1d014a922f0
-Elapsed time to handle zlib:x64-windows: 75.6 ms
+Elapsed time to handle zlib:x64-windows: 119 ms
 Installing 4/8 libpng:x64-windows@1.6.59...
 libpng:x64-windows@1.6.59 package ABI: 72d1c10023518eeaf514b98f2e4561378a7a12aef3a4929f5270d57d52b87b27
-Elapsed time to handle libpng:x64-windows: 101 ms
+Elapsed time to handle libpng:x64-windows: 128 ms
 Installing 5/8 libspng:x64-windows@0.7.4#1...
 libspng:x64-windows@0.7.4#1 package ABI: a974b46963fbd35071e620061efcaaca398703561c664c92664c6a685842a4fe
-Elapsed time to handle libspng:x64-windows: 89.9 ms
+Elapsed time to handle libspng:x64-windows: 72.5 ms
 Installing 6/8 libjpeg-turbo:x64-windows@3.2.0#1...
 libjpeg-turbo:x64-windows@3.2.0#1 package ABI: 507fbfdc85f9665f04f8e506dc7023ce47526108135d91ff86e5c08b54e65a12
-Elapsed time to handle libjpeg-turbo:x64-windows: 131 ms
+Elapsed time to handle libjpeg-turbo:x64-windows: 107 ms
 Installing 7/8 vcpkg-get-python-packages:x64-windows@2025-04-05...
 vcpkg-get-python-packages:x64-windows@2025-04-05 package ABI: 2f75cf73a6d7a3fa4e91b10a579308c5b388cd2a6236773cc0f096dde7e8fded
-Elapsed time to handle vcpkg-get-python-packages:x64-windows: 90.5 ms
+Elapsed time to handle vcpkg-get-python-packages:x64-windows: 57.4 ms
 Installing 8/8 opencv4[core,fs,jpeg,png,thread]:x64-windows@4.14.0...
 opencv4[core,fs,jpeg,png,thread]:x64-windows@4.14.0 package ABI: c58d98aefef2c423eb5eb9ebbe3cfaf32f6449b784ea71e358c3d488a3f82ae3
-Elapsed time to handle opencv4:x64-windows: 187 ms
+Elapsed time to handle opencv4:x64-windows: 366 ms
 Installed contents are licensed to you by owners. Microsoft is not responsible for, nor does it grant any licenses to, third-party packages.
 Some packages did not declare an SPDX license. Check the `copyright` file for each package for more information about their licensing.
 Packages installed in this vcpkg installation declare the following licenses:
@@ -60,7 +59,7 @@ opencv4 is compatible with built-in CMake variables. In case of multiple OpenCV 
     set(OpenCV_ROOT "${VCPKG_INSTALLED_DIR}/x64-windows/share/opencv4")
     find_package(OpenCV REQUIRED)
 
-All requested installations completed successfully in: 770 ms
+All requested installations completed successfully in: 994 ms
 -- Running vcpkg install - done
 -- Selecting Windows SDK version 10.0.22621.0 to target Windows 10.0.26300.
 -- The C compiler identification is MSVC 19.44.35229.0
@@ -83,18 +82,18 @@ All requested installations completed successfully in: 770 ms
 -- Could NOT find WrapVulkanHeaders (missing: Vulkan_INCLUDE_DIR) 
 -- Could NOT find WrapVulkanHeaders (missing: Vulkan_INCLUDE_DIR) 
 -- Found OpenGL: opengl32
--- Configuring done (17.2s)
--- Generating done (0.8s)
+-- Configuring done (16.5s)
+-- Generating done (0.7s)
 -- Build files have been written to: C:/Users/rudra/AppData/Local/Temp/opencode/trinity-native-clean/app/native/build
 ==> cmake build Release
 MSBuild version 17.14.60+43b635718 for .NET Framework
 
 C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Microsoft\VC\v170\Microsoft.CppBuild.targets(548,5): warning MSB8029: The Intermediate directory or Output directory cannot reside under the Temporary directory as it could lead to issues with incremental build. [C:\Users\rudra\AppData\Local\Temp\opencode\trinity-native-clean\app\native\build\ZERO_CHECK.vcxproj]
   1>Checking Build System
-C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Microsoft\VC\v170\Microsoft.CppBuild.targets(548,5): warning MSB8029: The Intermediate directory or Output directory cannot reside under the Temporary directory as it could lead to issues with incremental build. [C:\Users\rudra\AppData\Local\Temp\opencode\trinity-native-clean\app\native\build\trinity_sqlite.vcxproj]
 C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Microsoft\VC\v170\Microsoft.CppBuild.targets(548,5): warning MSB8029: The Intermediate directory or Output directory cannot reside under the Temporary directory as it could lead to issues with incremental build. [C:\Users\rudra\AppData\Local\Temp\opencode\trinity-native-clean\app\native\build\fake_platformio.vcxproj]
-  1>Automatic MOC for target fake_platformio
+C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Microsoft\VC\v170\Microsoft.CppBuild.targets(548,5): warning MSB8029: The Intermediate directory or Output directory cannot reside under the Temporary directory as it could lead to issues with incremental build. [C:\Users\rudra\AppData\Local\Temp\opencode\trinity-native-clean\app\native\build\trinity_sqlite.vcxproj]
   1>Automatic MOC for target trinity_sqlite
+  1>Automatic MOC for target fake_platformio
   Building Custom Rule C:/Users/rudra/AppData/Local/Temp/opencode/trinity-native-clean/app/native/CMakeLists.txt
   Building Custom Rule C:/Users/rudra/AppData/Local/Temp/opencode/trinity-native-clean/app/native/CMakeLists.txt
   fake_platformio.cpp
@@ -231,7 +230,6 @@ C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Microsoft
   test_registry.cpp
   MainWindow.cpp
   test_workflow.cpp
-  test_database.cpp
 C:\Users\rudra\AppData\Local\Temp\opencode\trinity-native-clean\app\native\ui\MainWindow.cpp(2730,25): warning C4458: declaration of 'data' hides class member [C:\Users\rudra\AppData\Local\Temp\opencode\trinity-native-clean\app\native\build\Trinity.vcxproj]
       C:\Qt\6.8.3\msvc2022_64\include\QtWidgets\qwidget.h(781,18):
       see declaration of 'QWidget::data'
@@ -240,6 +238,7 @@ C:\Users\rudra\AppData\Local\Temp\opencode\trinity-native-clean\app\native\ui\Ma
       C:\Qt\6.8.3\msvc2022_64\include\QtWidgets\qwidget.h(781,18):
       see declaration of 'QWidget::data'
   
+  test_database.cpp
   TimeSeriesWidget.cpp
   test_model_provider.cpp
   ViewportWidget.cpp
@@ -332,11 +331,11 @@ C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Microsoft
 ==> ctest Release
 Test project C:/Users/rudra/AppData/Local/Temp/opencode/trinity-native-clean/app/native/build
     Start 1: trinity_tests
-1/1 Test #1: trinity_tests ....................   Passed    4.98 sec
+1/1 Test #1: trinity_tests ....................   Passed    8.02 sec
 
 100% tests passed out of 1
 
-Total Test time (real) =   4.99 sec
+Total Test time (real) =   8.03 sec
 ==> Trinity.exe --selftest
 selftest exit=0
 [PASS] config_loaded
@@ -360,5 +359,5 @@ selftest exit=0
 [PASS] provider_selection_valid
 [RESULT] PASS
 ==> deploying binaries to C:\Users\rudra\Desktop\trinity ai\trinity-ai-system\app\native\build\release-vcpkg\Release
-deployed: C:\Users\rudra\Desktop\trinity ai\trinity-ai-system\app\native\build\release-vcpkg\Release\Trinity.exe (4505600 bytes, sha256 485B2BCD58543AECE74E130F2EC141F2F62FD48B620A7CC3F08AEC7B0E4974E3)
+deployed: C:\Users\rudra\Desktop\trinity ai\trinity-ai-system\app\native\build\release-vcpkg\Release\Trinity.exe (4555264 bytes, sha256 9F5235E4AE1D9E27BCCBBDFC38EAA4359C40EC1D97FA707C708D5EE684F531AD)
 ==> removing temp tree

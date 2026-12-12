@@ -35,9 +35,11 @@ Production serving (details in `GO_LIVE.md` -> Hosting):
 ```powershell
 pytest tests/             # 825 passed, 42 skipped in this environment (see note)
 python tools/eval/run.py  # 25 PASS / 0 FAIL / 13 SKIP of 38 (with the STEP kernel)
+pytest tests/test_native_gerber.py -q  # real native Gerber export + pcb-tools + renders
 ```
 
 - The skips are environmental, not failures: some need live LLM API keys, some need `Trinity.exe` via `TRINITY_NATIVE_EXEC`, and some need optional extras (`[cad]` STEP kernel, `[vision]`/pypdf). In a full-extras + native environment the baseline recorded in docs is 823 passed / 24 skipped; without extras 805 passed / 42 skipped.
+- Gerber fixtures: `pytest tests/test_native_gerber.py -q` exports the three boards in `tests/gerber-fixtures/src/` through the real `Trinity.exe --exec`, validates every `.gtl/.gbl/.gts/.gbs/.gto/.gko/.drl` with `pcb-tools`, and re-renders the review sheets with tracespace. It skips only when `Trinity.exe` is absent. The tools live in `tools/gerber/` (`python -m venv tools/gerber/.venv` + `pip install pcb-tools`, then `npm install --prefix tools/gerber`); committed outputs, renders, and visual findings are under `tests/gerber-fixtures/`.
 - Eval: native-dependent prompts SKIP with their reason; `--require-native` upgrades every SKIP to a FAIL for Windows-run enforcement. Without the STEP kernel the baseline is 24 PASS / 0 FAIL / 14 SKIP. The saved baseline (`data/eval/results.json`) is deterministic — volatile temp paths and artifact hashes are scrubbed at save time.
 
 ### Eval set
