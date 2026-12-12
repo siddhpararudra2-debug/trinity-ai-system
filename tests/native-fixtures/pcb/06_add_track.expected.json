@@ -1,0 +1,10 @@
+{
+  "success": true,
+  "result_lengths": {
+    "design.tracks": 1,
+    "design.nets": 3
+  },
+  "capture": {
+    "design": "design"
+  }
+}

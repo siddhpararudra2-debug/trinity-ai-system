@@ -1,0 +1,8 @@
+{
+  "request_id": "fixture-research-empty",
+  "engine": "research",
+  "operation": "search",
+  "parameters": {
+    "query": "indexes documents"
+  }
+}

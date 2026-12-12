@@ -1,0 +1,8 @@
+{
+  "request_id": "fixture-vision-gray",
+  "engine": "vision",
+  "operation": "grayscale",
+  "parameters": {
+    "path": "${fixture:vision/probe.png}"
+  }
+}

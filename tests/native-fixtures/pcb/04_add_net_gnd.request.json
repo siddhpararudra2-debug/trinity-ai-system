@@ -1,0 +1,16 @@
+{
+  "request_id": "fixture-pcb-net-gnd",
+  "engine": "pcb",
+  "operation": "add_net",
+  "parameters": {
+    "design": "${capture:design}",
+    "name": "GND",
+    "pins": [
+      "U1.19",
+      "U1.20",
+      "U1.38",
+      "U2.2",
+      "U2.4"
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "success": true,
+  "result": {
+    "engine": "cad"
+  },
+  "result_contains": {
+    "capabilities": [
+      "generate",
+      "boolean",
+      "describe"
+    ],
+    "supported_types": [
+      "enclosure",
+      "mounting_plate",
+      "standoff"
+    ]
+  }
+}

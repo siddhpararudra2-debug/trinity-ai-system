@@ -1,0 +1,11 @@
+{
+  "request_id": "fixture-fw-pin",
+  "engine": "firmware",
+  "operation": "configure_pin",
+  "parameters": {
+    "project": "${capture:project}",
+    "pin": "GPIO2",
+    "function": "status_led",
+    "direction": "out"
+  }
+}

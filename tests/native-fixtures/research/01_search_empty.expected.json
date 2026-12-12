@@ -1,0 +1,12 @@
+{
+  "success": true,
+  "validation_status": "VALIDATED",
+  "result": {
+    "query": "indexes documents",
+    "total_documents": 0,
+    "hit_count": 0
+  },
+  "result_lengths": {
+    "hits": 0
+  }
+}

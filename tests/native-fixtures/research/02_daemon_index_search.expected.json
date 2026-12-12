@@ -1,0 +1,25 @@
+[
+  {
+    "success": true,
+    "validation_status": "VALIDATED",
+    "result": {
+      "doc_id": "fixture-note",
+      "title": "Fixture note",
+      "document_count": 1
+    }
+  },
+  {
+    "success": true,
+    "validation_status": "VALIDATED",
+    "result": {
+      "query": "indexes documents",
+      "total_documents": 1,
+      "hit_count": 1,
+      "hits.0.doc_id": "fixture-note",
+      "hits.0.title": "Fixture note"
+    },
+    "result_lengths": {
+      "hits": 1
+    }
+  }
+]

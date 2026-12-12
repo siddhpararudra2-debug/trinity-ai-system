@@ -1,0 +1,11 @@
+{
+  "success": true,
+  "validation_status": "GENERATED",
+  "result": {
+    "statistics.contour_count": 0
+  },
+  "result_lengths": {
+    "statistics.contours": 0
+  },
+  "pending_types": []
+}

@@ -1,0 +1,8 @@
+{
+  "request_id": "fixture-fw-build",
+  "engine": "firmware",
+  "operation": "build",
+  "parameters": {
+    "project": "${capture:project}"
+  }
+}

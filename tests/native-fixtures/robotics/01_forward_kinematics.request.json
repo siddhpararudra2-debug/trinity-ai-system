@@ -1,0 +1,11 @@
+{
+  "request_id": "fixture-robot-fk",
+  "engine": "robotics",
+  "operation": "forward_kinematics",
+  "parameters": {
+    "joint_angles": [
+      0.0,
+      0.0
+    ]
+  }
+}

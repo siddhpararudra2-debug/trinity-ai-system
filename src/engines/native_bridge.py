@@ -40,6 +40,7 @@ import tempfile
 import threading
 import time
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -203,6 +204,29 @@ def daemon_disabled() -> bool:
     return os.getenv(DAEMON_ENV_VAR, "").strip().lower() in DAEMON_OFF_VALUES
 
 
+# ---- startup state (three states, never a silent downgrade) ----
+# NATIVE_OK is earned by a real boot probe, not by the file existing. A
+# binary that exists but cannot answer is NATIVE_BROKEN: the registry then
+# registers broken-engine placeholders instead of Python fallbacks so a
+# caller never mistakes a crashed native host for a no-native install.
+NATIVE_OK = "NATIVE_OK"
+NATIVE_MISSING = "NATIVE_MISSING"
+NATIVE_BROKEN = "NATIVE_BROKEN"
+NATIVE_PROBE_TIMEOUT_S = 60.0
+
+
+@dataclass(frozen=True)
+class NativeStatus:
+    """Resolved startup state for the configured native executable."""
+
+    state: str
+    exe: str | None = None
+    detail: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"state": self.state, "exe": self.exe, "detail": self.detail}
+
+
 def _parse_json_line(line: str) -> Any | None:
     """Parse one stdout line, or None when it is not valid JSON."""
     try:
@@ -269,6 +293,103 @@ def bridge_child_env(
         path_key = "PATH" if "PATH" in env else "Path"
         env[path_key] = os.pathsep.join([*prepend, env.get(path_key, "")])
     return env
+
+
+def probe_native(
+    exe: str | None = None, timeout_s: float = NATIVE_PROBE_TIMEOUT_S
+) -> NativeStatus:
+    """Boot the configured executable once and require a real pong.
+
+    This is deliberately a process spawn, not a file check: a Trinity.exe
+    whose Qt/OpenCV DLLs are missing, that crashes during bootstrap, or that
+    hangs must be reported as NATIVE_BROKEN instead of being treated as a
+    working native backend. It never raises; a broken host is a state, and
+    the caller decides how to surface it.
+    """
+    executable = exe if exe is not None else native_exe_path()
+    if not executable or not Path(executable).is_file():
+        return NativeStatus(
+            NATIVE_MISSING,
+            None,
+            f"{EXEC_ENV_VAR} is unset or points at no existing file",
+        )
+
+    workspace = tempfile.mkdtemp(prefix="trinity_native_probe_")
+    try:
+        proc = subprocess.run(
+            [executable, "--exec"],
+            input=json.dumps({"ping": True}),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_s,
+            shell=False,
+            env=bridge_child_env(executable, workspace),
+        )
+    except subprocess.TimeoutExpired:
+        return NativeStatus(
+            NATIVE_BROKEN,
+            executable,
+            f"startup probe timed out after {timeout_s:g}s",
+        )
+    except OSError as exc:
+        return NativeStatus(
+            NATIVE_BROKEN, executable, f"could not launch: {exc}"
+        )
+    finally:
+        shutil.rmtree(workspace, ignore_errors=True)
+
+    if proc.returncode != 0:
+        tail = proc.stderr[-STDERR_TAIL:].strip() or proc.stdout[-STDERR_TAIL:].strip()
+        return NativeStatus(
+            NATIVE_BROKEN,
+            executable,
+            f"startup probe exited {proc.returncode}: {tail or 'no output'}",
+        )
+
+    envelope: Any = None
+    for line in reversed([ln for ln in proc.stdout.splitlines() if ln.strip()]):
+        parsed = _parse_json_line(line)
+        if isinstance(parsed, dict):
+            envelope = parsed
+            break
+    if not isinstance(envelope, dict) or envelope.get("pong") is not True:
+        head = (proc.stdout.strip() or proc.stderr.strip())[:STDERR_TAIL]
+        return NativeStatus(
+            NATIVE_BROKEN,
+            executable,
+            f"startup probe returned no valid pong envelope: {head or 'no output'}",
+        )
+
+    return NativeStatus(NATIVE_OK, executable, "ping answered")
+
+
+_status_lock = threading.Lock()
+_status_cache: NativeStatus | None = None
+
+
+def native_status(refresh: bool = False) -> NativeStatus:
+    """Current startup state, probed at most once per executable path.
+
+    The probe is cached so every lifespan/bootstrap and health call does not
+    pay a Windows DLL/Qt boot. A changed TRINITY_NATIVE_EXEC invalidates the
+    cache by key. Tests may pass ``refresh=True`` or call
+    :func:`reset_native_status`.
+    """
+    global _status_cache
+    with _status_lock:
+        exe = native_exe_path()
+        if refresh or _status_cache is None or _status_cache.exe != exe:
+            _status_cache = probe_native(exe)
+        return _status_cache
+
+
+def reset_native_status() -> None:
+    """Drop the cached startup state (tests and operators only)."""
+    global _status_cache
+    with _status_lock:
+        _status_cache = None
 
 
 class NativeDaemon:
@@ -650,6 +771,47 @@ def _map_validation(envelope: dict[str, Any]) -> ValidationResult | None:
     return ValidationResult(
         status=status, checks=dict(checks) if isinstance(checks, dict) else {}
     )
+
+
+class NativeBrokenEngine(BaseEngine):
+    """Placeholder for a native engine whose host failed its startup probe.
+
+    Registered only for NATIVE_BROKEN. It advertises no operations because
+    none can run, and every call raises a clear error naming the state and
+    probe detail. Registering Python fallbacks here would silently turn a
+    crashed native host into an apparent no-native install, which is exactly
+    the ambiguity the three states exist to remove.
+    """
+
+    def __init__(self, name: str, status: NativeStatus) -> None:
+        self.name = name
+        self.version = "0.1"
+        self.capabilities: list[str] = []
+        self.status = status
+
+    def describe(self) -> dict[str, Any]:
+        return {
+            **super().describe(),
+            "status": "native_broken",
+            "native_state": self.status.state,
+            "native_exe": self.status.exe,
+            "native_error": self.status.detail,
+        }
+
+    def execute(self, operation: str, parameters: dict[str, Any]) -> EngineResult:
+        raise EngineExecutionError(
+            f"The {self.name} engine needs Trinity.exe, which failed its "
+            f"startup check ({self.status.state}): {self.status.detail}. "
+            "Install the native runtime or unset TRINITY_NATIVE_EXEC to use "
+            "the Python fallback explicitly.",
+            details={
+                "engine": self.name,
+                "operation": operation,
+                "state": self.status.state,
+                "exe": self.status.exe,
+                "native_error": self.status.detail,
+            },
+        )
 
 
 class NativeBridgeEngine(BaseEngine):

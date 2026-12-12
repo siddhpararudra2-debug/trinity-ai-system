@@ -1,0 +1,21 @@
+{
+  "success": true,
+  "result": {
+    "type": "boolean",
+    "mode": "subtract",
+    "a_type": "standoff",
+    "b_type": "mounting_plate",
+    "outcome": "solid",
+    "triangle_count": 554
+  },
+  "approx": {
+    "volumes.a": 355.8447473574184,
+    "volumes.b": 18399.544979489016,
+    "volumes.result": 196.6510445922571
+  },
+  "pending_types": [
+    "stl",
+    "json"
+  ],
+  "pending_files_exist": true
+}

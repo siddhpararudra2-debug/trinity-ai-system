@@ -1,0 +1,18 @@
+{
+  "request_id": "fixture-cad-generate",
+  "engine": "cad",
+  "operation": "generate",
+  "parameters": {
+    "type": "enclosure",
+    "parameters": {
+      "length": 20.0,
+      "width": 10.0,
+      "height": 5.0,
+      "wall_thickness": 2.0
+    },
+    "outputs": [
+      "stl",
+      "json"
+    ]
+  }
+}

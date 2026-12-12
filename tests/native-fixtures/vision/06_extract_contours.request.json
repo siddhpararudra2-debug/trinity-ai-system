@@ -1,0 +1,8 @@
+{
+  "request_id": "fixture-vision-contours",
+  "engine": "vision",
+  "operation": "extract_contours",
+  "parameters": {
+    "path": "${fixture:vision/probe.png}"
+  }
+}

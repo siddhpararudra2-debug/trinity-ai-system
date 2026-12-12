@@ -1,0 +1,9 @@
+{
+  "request_id": "fixture-pcb-export",
+  "engine": "pcb",
+  "operation": "export",
+  "parameters": {
+    "design": "${capture:design}",
+    "project": "probe_board"
+  }
+}

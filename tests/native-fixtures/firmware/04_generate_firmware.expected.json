@@ -1,0 +1,20 @@
+{
+  "success": true,
+  "validation_status": "VALIDATED",
+  "result": {
+    "file_count": 3
+  },
+  "result_lengths": {
+    "files": 3
+  },
+  "pending_types": [
+    "firmware_source",
+    "firmware_source",
+    "firmware_source",
+    "firmware_metadata"
+  ],
+  "pending_files_exist": true,
+  "capture": {
+    "project": "project"
+  }
+}

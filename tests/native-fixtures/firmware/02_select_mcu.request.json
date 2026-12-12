@@ -1,0 +1,9 @@
+{
+  "request_id": "fixture-fw-select",
+  "engine": "firmware",
+  "operation": "select_mcu",
+  "parameters": {
+    "project": "${capture:project}",
+    "mcu": "ESP32"
+  }
+}

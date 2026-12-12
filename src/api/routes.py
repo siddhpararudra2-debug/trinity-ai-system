@@ -58,6 +58,7 @@ from src.engines.crosscheck.snapshots import (
     list_snapshots,
     restore_snapshot,
 )
+from src.engines.native_bridge import native_status
 from src.engines.registry import registry
 from src.intelligence.router import parse_requirement
 from src.jobs.manager import job_manager
@@ -104,10 +105,14 @@ router = APIRouter(prefix="/api")
 
 @router.get("/health")
 def health() -> dict:
+    # The startup probe is cached in native_bridge, so this reports the
+    # state resolved during lifespan without spawning the child per request.
+    native = native_status()
     return {
         "status": "ok",
         "service": settings.api_title,
         "version": settings.api_version,
+        "native": native.to_dict(),
     }
 
 

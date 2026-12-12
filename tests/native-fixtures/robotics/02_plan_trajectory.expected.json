@@ -1,0 +1,17 @@
+{
+  "success": true,
+  "validation_status": "VALIDATED",
+  "result": {
+    "joint_count": 2,
+    "sample_count": 21,
+    "start_reached": true,
+    "goal_reached": true,
+    "final_positions": [
+      0.5,
+      -0.25
+    ]
+  },
+  "result_lengths": {
+    "trajectory": 21
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "request_id": "fixture-vision-edges",
+  "engine": "vision",
+  "operation": "edge_detect",
+  "parameters": {
+    "path": "${fixture:vision/probe.png}"
+  }
+}

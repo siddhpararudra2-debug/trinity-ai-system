@@ -1,0 +1,24 @@
+{
+  "alternatives": [
+    {
+      "success": false,
+      "error_codes": [
+        "capability_unavailable"
+      ],
+      "validation_status": "INVALID",
+      "result": {
+        "executed": false,
+        "builder": "none",
+        "toolchain": "xtensa-esp32-elf-g++"
+      },
+      "note": "Observed on a machine with no ESP32 cross toolchain: an honest refusal."
+    },
+    {
+      "success": true,
+      "result": {
+        "executed": true
+      },
+      "note": "A machine with PlatformIO or the cross toolchain really built the project."
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "request_id": "fixture-pcb-net-vin",
+  "engine": "pcb",
+  "operation": "add_net",
+  "parameters": {
+    "design": "${capture:design}",
+    "name": "VIN",
+    "pins": [
+      "U2.1"
+    ]
+  }
+}

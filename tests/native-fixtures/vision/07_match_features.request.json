@@ -1,0 +1,9 @@
+{
+  "request_id": "fixture-vision-match",
+  "engine": "vision",
+  "operation": "match_features",
+  "parameters": {
+    "path": "${fixture:vision/probe.png}",
+    "second_path": "${fixture:vision/probe_b.png}"
+  }
+}

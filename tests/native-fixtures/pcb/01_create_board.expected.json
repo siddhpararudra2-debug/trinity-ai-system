@@ -1,0 +1,13 @@
+{
+  "success": true,
+  "validation_status": "VALIDATED",
+  "result": {
+    "component_count": 2,
+    "board.width_mm": 50.0,
+    "board.height_mm": 40.0,
+    "board.thickness_mm": 1.6
+  },
+  "capture": {
+    "design": "design"
+  }
+}

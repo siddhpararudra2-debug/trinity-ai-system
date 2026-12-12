@@ -1,0 +1,10 @@
+{
+  "success": true,
+  "validation_status": "VALIDATED",
+  "result": {
+    "name": "probe-fw"
+  },
+  "capture": {
+    "project": "project"
+  }
+}

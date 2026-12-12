@@ -1,0 +1,12 @@
+{
+  "success": true,
+  "validation_status": "GENERATED",
+  "result": {
+    "input.metadata.width": 8,
+    "input.metadata.height": 6,
+    "input.metadata.channels": 3,
+    "input.metadata.format": "png",
+    "input.metadata.size_bytes": 94
+  },
+  "pending_types": []
+}

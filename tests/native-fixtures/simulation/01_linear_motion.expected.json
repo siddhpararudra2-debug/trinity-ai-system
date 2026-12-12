@@ -1,0 +1,14 @@
+{
+  "success": true,
+  "validation_status": "VERIFIED",
+  "result": {
+    "result.model": "linear_motion",
+    "result.method": "closed_form",
+    "result.step_count": 100,
+    "result.sample_count": 101,
+    "result.summary.final_position_m.x": 2.5,
+    "result.summary.final_velocity_m_s.x": 3.0,
+    "checks.ok": true
+  },
+  "pending_types": []
+}

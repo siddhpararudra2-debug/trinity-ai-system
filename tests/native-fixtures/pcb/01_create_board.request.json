@@ -1,0 +1,18 @@
+{
+  "request_id": "fixture-pcb-create",
+  "engine": "pcb",
+  "operation": "create_board",
+  "parameters": {
+    "width_mm": 50.0,
+    "height_mm": 40.0,
+    "thickness_mm": 1.6,
+    "components": [
+      {
+        "part": "esp32"
+      },
+      {
+        "part": "regulator"
+      }
+    ]
+  }
+}

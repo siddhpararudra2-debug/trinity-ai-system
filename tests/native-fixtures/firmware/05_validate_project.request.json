@@ -1,0 +1,8 @@
+{
+  "request_id": "fixture-fw-validate",
+  "engine": "firmware",
+  "operation": "validate_project",
+  "parameters": {
+    "project": "${capture:project}"
+  }
+}

@@ -1,0 +1,20 @@
+[
+  {
+    "request_id": "fixture-research-index",
+    "engine": "research",
+    "operation": "index_document",
+    "parameters": {
+      "doc_id": "fixture-note",
+      "title": "Fixture note",
+      "text": "Trinity research engine indexes documents deterministically."
+    }
+  },
+  {
+    "request_id": "fixture-research-search",
+    "engine": "research",
+    "operation": "search",
+    "parameters": {
+      "query": "indexes documents"
+    }
+  }
+]

@@ -44,7 +44,14 @@ def bootstrap_engines() -> None:
     """Import + register every built-in engine. Called once at startup."""
     from src.engines.cad.engine import CADEngine
     from src.engines.math.engine import MathEngine
-    from src.engines.native_bridge import NATIVE_ENGINES, NativeBridgeEngine
+    from src.engines.native_bridge import (
+        NATIVE_BROKEN,
+        NATIVE_ENGINES,
+        NATIVE_OK,
+        NativeBridgeEngine,
+        NativeBrokenEngine,
+        native_status,
+    )
     from src.engines.pcb import PcbEngine
     from src.engines.firmware import FirmwareEngine
     from src.engines.verification import VerificationEngine
@@ -56,7 +63,11 @@ def bootstrap_engines() -> None:
 
     registry.register(MathEngine())
     registry.register(CADEngine())
-    bridged = NATIVE_ENGINES if _native_available() else {}
+    # Three-state resolution: a file that exists but cannot boot is BROKEN,
+    # not MISSING. Only a successful probe earns the bridge registrations;
+    # a broken host gets truthful placeholders instead of silent fallbacks.
+    native = native_status()
+    bridged = NATIVE_ENGINES if native.state == NATIVE_OK else {}
     for name, capabilities in (
         ("pcb", ["inspect", "validate", "generate", "export"]),
         ("firmware", ["create", "build", "test", "compile"]),
@@ -72,6 +83,10 @@ def bootstrap_engines() -> None:
     ):
         if name in bridged:
             registry.register(NativeBridgeEngine(name, NATIVE_ENGINES[name]))
+        elif native.state == NATIVE_BROKEN and name in NATIVE_ENGINES:
+            # Never fall back to Python for an engine that the configured
+            # native host owns but cannot currently serve.
+            registry.register(NativeBrokenEngine(name, native))
         elif name == "pcb":
             registry.register(PcbEngine())
         elif name == "firmware":
@@ -103,6 +118,6 @@ def bootstrap_engines() -> None:
 
 
 def _native_available() -> bool:
-    from src.engines.native_bridge import native_exe_path
+    from src.engines.native_bridge import NATIVE_OK, native_status
 
-    return native_exe_path() is not None
+    return native_status().state == NATIVE_OK

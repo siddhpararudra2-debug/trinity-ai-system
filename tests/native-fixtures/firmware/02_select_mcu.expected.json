@@ -1,0 +1,11 @@
+{
+  "success": true,
+  "validation_status": "VALIDATED",
+  "result": {
+    "mcu": "ESP32",
+    "clock_hz": 240000000
+  },
+  "capture": {
+    "project": "project"
+  }
+}

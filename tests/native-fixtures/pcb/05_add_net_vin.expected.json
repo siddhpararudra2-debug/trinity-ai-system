@@ -1,0 +1,9 @@
+{
+  "success": true,
+  "result_lengths": {
+    "design.nets": 3
+  },
+  "capture": {
+    "design": "design"
+  }
+}

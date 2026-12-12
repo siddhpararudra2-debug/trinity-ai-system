@@ -1,0 +1,17 @@
+{
+  "request_id": "fixture-robot-plan",
+  "engine": "robotics",
+  "operation": "plan_trajectory",
+  "parameters": {
+    "joint_start": [
+      0.0,
+      0.0
+    ],
+    "joint_goal": [
+      0.5,
+      -0.25
+    ],
+    "duration_s": 1.0,
+    "dt": 0.05
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "success": true,
+  "validation_status": "VERIFIED",
+  "result": {
+    "result.model": "spring_chain",
+    "result.method": "rk4",
+    "result.step_count": 20,
+    "result.sample_count": 21,
+    "result.summary.bodies": 2,
+    "checks.ok": true
+  },
+  "pending_types": []
+}

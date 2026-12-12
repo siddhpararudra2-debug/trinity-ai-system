@@ -1,0 +1,12 @@
+{
+  "success": true,
+  "validation_status": "VALIDATED",
+  "result": {
+    "pin": "GPIO2",
+    "function": "status_led",
+    "direction": "out"
+  },
+  "capture": {
+    "project": "project"
+  }
+}

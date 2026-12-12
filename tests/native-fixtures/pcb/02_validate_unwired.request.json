@@ -1,0 +1,8 @@
+{
+  "request_id": "fixture-pcb-validate-unwired",
+  "engine": "pcb",
+  "operation": "validate_design",
+  "parameters": {
+    "design": "${capture:design}"
+  }
+}

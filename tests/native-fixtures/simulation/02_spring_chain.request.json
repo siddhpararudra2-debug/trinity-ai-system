@@ -1,0 +1,41 @@
+{
+  "request_id": "fixture-sim-spring",
+  "engine": "simulation",
+  "operation": "simulate_spring_chain",
+  "parameters": {
+    "objects": [
+      {
+        "mass_kg": 1.0,
+        "position_m": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
+        },
+        "velocity_m_s": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
+        }
+      },
+      {
+        "mass_kg": 1.0,
+        "position_m": {
+          "x": 1.0,
+          "y": 0.0,
+          "z": 0.0
+        },
+        "velocity_m_s": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
+        }
+      }
+    ],
+    "spring_k_n_m": 10.0,
+    "rest_length_m": 1.0,
+    "duration_s": 0.2,
+    "dt": 0.01,
+    "method": "rk4",
+    "write_artifacts": false
+  }
+}

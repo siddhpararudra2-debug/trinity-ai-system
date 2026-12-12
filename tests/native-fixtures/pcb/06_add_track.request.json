@@ -1,0 +1,18 @@
+{
+  "request_id": "fixture-pcb-track",
+  "engine": "pcb",
+  "operation": "add_track",
+  "parameters": {
+    "design": "${capture:design}",
+    "net": "3V3",
+    "from": {
+      "x": 5.0,
+      "y": 5.0
+    },
+    "to": {
+      "x": 15.0,
+      "y": 5.0
+    },
+    "width_mm": 0.3
+  }
+}

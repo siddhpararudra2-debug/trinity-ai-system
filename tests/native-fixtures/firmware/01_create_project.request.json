@@ -1,0 +1,8 @@
+{
+  "request_id": "fixture-fw-create",
+  "engine": "firmware",
+  "operation": "create_project",
+  "parameters": {
+    "name": "probe-fw"
+  }
+}

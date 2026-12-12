@@ -1,0 +1,11 @@
+{
+  "request_id": "fixture-sim-linear",
+  "engine": "simulation",
+  "operation": "simulate_linear_motion",
+  "parameters": {
+    "duration_s": 1.0,
+    "initial_velocity_m_s": 2.0,
+    "acceleration_m_s2": 1.0,
+    "write_artifacts": false
+  }
+}

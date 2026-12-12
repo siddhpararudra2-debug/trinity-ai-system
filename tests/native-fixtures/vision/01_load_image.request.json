@@ -1,0 +1,8 @@
+{
+  "request_id": "fixture-vision-load",
+  "engine": "vision",
+  "operation": "load_image",
+  "parameters": {
+    "path": "${fixture:vision/probe.png}"
+  }
+}

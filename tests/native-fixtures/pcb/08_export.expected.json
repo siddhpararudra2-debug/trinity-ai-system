@@ -1,0 +1,17 @@
+{
+  "success": true,
+  "validation_status": "VALIDATED",
+  "result": {
+    "project": "probe_board",
+    "component_count": 2,
+    "net_count": 3,
+    "track_count": 1
+  },
+  "pending_types": [
+    "kicad_pcb",
+    "json",
+    "gerber_F_Cu",
+    "gerber_Edge_Cuts"
+  ],
+  "pending_files_exist": true
+}

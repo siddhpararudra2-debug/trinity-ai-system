@@ -1,0 +1,13 @@
+{
+  "request_id": "fixture-pcb-net-3v3",
+  "engine": "pcb",
+  "operation": "add_net",
+  "parameters": {
+    "design": "${capture:design}",
+    "name": "3V3",
+    "pins": [
+      "U1.1",
+      "U2.3"
+    ]
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "request_id": "fixture-vision-stats",
+  "engine": "vision",
+  "operation": "image_statistics",
+  "parameters": {
+    "path": "${fixture:vision/probe.png}"
+  }
+}

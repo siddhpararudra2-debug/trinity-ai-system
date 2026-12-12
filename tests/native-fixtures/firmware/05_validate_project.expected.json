@@ -1,0 +1,8 @@
+{
+  "success": true,
+  "validation_status": "VALIDATED",
+  "result": {
+    "passed": true,
+    "message": "Firmware project passed all checks"
+  }
+}

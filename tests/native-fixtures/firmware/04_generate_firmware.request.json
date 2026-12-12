@@ -1,0 +1,8 @@
+{
+  "request_id": "fixture-fw-generate",
+  "engine": "firmware",
+  "operation": "generate_firmware",
+  "parameters": {
+    "project": "${capture:project}"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "success": true,
+  "validation_status": "GENERATED",
+  "result": {
+    "statistics.keypoints_a": 0,
+    "statistics.keypoints_b": 0,
+    "statistics.match_count": 0,
+    "statistics.first.width": 8,
+    "statistics.second.width": 8
+  },
+  "pending_types": []
+}

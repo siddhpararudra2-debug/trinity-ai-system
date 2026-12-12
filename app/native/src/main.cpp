@@ -6,11 +6,14 @@
 //
 // --selftest runs the same bootstrap headlessly (no QApplication) and
 // exits 0 on success so CI and operators can verify startup without
-// a display server.
+// a display server. An optional "--selftest --report <path>" also writes
+// the same [PASS]/[FAIL] lines to a file, because a GUI-subsystem binary's
+// console output cannot be captured through redirected stdout.
 
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -39,7 +42,33 @@
 
 namespace {
 
-int runSelftest() {
+// Forwards selftest output to the attached console and, when a report path is
+// given, to a file. std::cout alone is not capturable here: the WIN32-subsystem
+// binary reopens CONOUT$ instead of inheriting the parent's redirected pipe.
+class TeeStream {
+public:
+    explicit TeeStream(std::ostream& primary) : primary_(primary) {}
+
+    bool open(const std::string& path) {
+        file_.open(path, std::ios::binary | std::ios::trunc);
+        return file_.is_open();
+    }
+
+    template <typename T>
+    TeeStream& operator<<(const T& value) {
+        primary_ << value;
+        if (file_.is_open()) {
+            file_ << value;
+        }
+        return *this;
+    }
+
+private:
+    std::ostream& primary_;
+    std::ofstream file_;
+};
+
+int runSelftest(const std::string& reportPath) {
 #ifdef _WIN32
     // Headless console output for a WIN32-subsystem binary.
     AttachConsole(ATTACH_PARENT_PROCESS);
@@ -47,6 +76,11 @@ int runSelftest() {
     freopen_s(&ignored, "CONOUT$", "w", stdout);
     freopen_s(&ignored, "CONOUT$", "w", stderr);
 #endif
+    TeeStream out(std::cout);
+    if (!reportPath.empty() && !out.open(reportPath)) {
+        std::cerr << "[FAIL] cannot open selftest report: " << reportPath << "\n";
+        return 1;
+    }
     auto& context = trinity::core::ApplicationContext::instance();
     const auto status = context.initialize();
     const auto summary = context.summary();
@@ -62,7 +96,7 @@ int runSelftest() {
     };
     bool allOk = status.isOk();
     for (const auto& [name, passed] : checks) {
-        std::cout << (passed ? "[PASS] " : "[FAIL] ") << name << "\n";
+        out << (passed ? "[PASS] " : "[FAIL] ") << name << "\n";
         allOk = allOk && passed;
     }
     // Unknown engines must fail truthfully with structured errors.
@@ -72,7 +106,7 @@ int runSelftest() {
     } catch (const trinity::core::EngineNotFoundError&) {
         missOk = true;
     }
-    std::cout << (missOk ? "[PASS] " : "[FAIL] ") << "missing_engine_raises\n";
+    out << (missOk ? "[PASS] " : "[FAIL] ") << "missing_engine_raises\n";
     // MathEngine must evaluate deterministically (2 + 3 * 4 = 14).
     bool mathOk = false;
     try {
@@ -87,7 +121,7 @@ int runSelftest() {
     } catch (...) {
         mathOk = false;
     }
-    std::cout << (mathOk ? "[PASS] " : "[FAIL] ") << "math_evaluates_expression\n";
+    out << (mathOk ? "[PASS] " : "[FAIL] ") << "math_evaluates_expression\n";
     // Unsupported operations must refuse truthfully, never fake results.
     bool refuseOk = false;
     try {
@@ -101,7 +135,7 @@ int runSelftest() {
     } catch (...) {
         refuseOk = false;
     }
-    std::cout << (refuseOk ? "[PASS] " : "[FAIL] ") << "unsupported_operation_refuses\n";
+    out << (refuseOk ? "[PASS] " : "[FAIL] ") << "unsupported_operation_refuses\n";
     // CAD must generate a real 108-triangle 50 mm frame. The "none"
     // output requests geometry without scratch files, so the headless
     // check leaves no temp litter behind.
@@ -121,7 +155,7 @@ int runSelftest() {
     } catch (...) {
         cadOk = false;
     }
-    std::cout << (cadOk ? "[PASS] " : "[FAIL] ") << "cad_generates_frame\n";
+    out << (cadOk ? "[PASS] " : "[FAIL] ") << "cad_generates_frame\n";
     // PCB must create a real board: 50x40 mm with two starter parts.
     bool pcbOk = false;
     try {
@@ -139,7 +173,7 @@ int runSelftest() {
     } catch (...) {
         pcbOk = false;
     }
-    std::cout << (pcbOk ? "[PASS] " : "[FAIL] ") << "pcb_creates_board\n";
+    out << (pcbOk ? "[PASS] " : "[FAIL] ") << "pcb_creates_board\n";
     // FirmwareEngine must generate deterministic sources for a simple GPIO project.
     bool fwOk = false;
     try {
@@ -180,7 +214,7 @@ int runSelftest() {
     } catch (...) {
         fwOk = false;
     }
-    std::cout << (fwOk ? "[PASS] " : "[FAIL] ") << "firmware_generates_sources\n";
+    out << (fwOk ? "[PASS] " : "[FAIL] ") << "firmware_generates_sources\n";
     // Vision must load a real image when OpenCV is present, and refuse
     // truthfully when it is not. Both paths prove no fabricated results.
     bool visionOk = false;
@@ -206,7 +240,7 @@ int runSelftest() {
     } catch (...) {
         visionOk = false;
     }
-    std::cout << (visionOk ? "[PASS] " : "[FAIL] ") << "vision_image_ops\n";
+    out << (visionOk ? "[PASS] " : "[FAIL] ") << "vision_image_ops\n";
     // Simulation must run a deterministic closed-form linear motion.
     bool simOk = false;
     try {
@@ -224,7 +258,7 @@ int runSelftest() {
     } catch (...) {
         simOk = false;
     }
-    std::cout << (simOk ? "[PASS] " : "[FAIL] ") << "simulation_runs_linear_motion\n";
+    out << (simOk ? "[PASS] " : "[FAIL] ") << "simulation_runs_linear_motion\n";
     // Research must index a document and return it from a deterministic search.
     bool researchOk = false;
     try {
@@ -247,7 +281,7 @@ int runSelftest() {
     } catch (...) {
         researchOk = false;
     }
-    std::cout << (researchOk ? "[PASS] " : "[FAIL] ") << "research_indexes_and_searches\n";
+    out << (researchOk ? "[PASS] " : "[FAIL] ") << "research_indexes_and_searches\n";
     // Robotics must solve deterministic DH forward kinematics.
     bool roboticsOk = false;
     try {
@@ -266,13 +300,13 @@ int runSelftest() {
     } catch (...) {
         roboticsOk = false;
     }
-    std::cout << (roboticsOk ? "[PASS] " : "[FAIL] ") << "robotics_forward_kinematics\n";
+    out << (roboticsOk ? "[PASS] " : "[FAIL] ") << "robotics_forward_kinematics\n";
     // Model seam must refuse truthfully without an LLM.
     trinity::intelligence::ModelRequest request;
     request.prompt = "selftest";
     const auto response = context.model().generate(request);
     const bool modelOk = !response.success && !response.error.is_null();
-    std::cout << (modelOk ? "[PASS] " : "[FAIL] ") << "model_refuses_without_llm\n";
+    out << (modelOk ? "[PASS] " : "[FAIL] ") << "model_refuses_without_llm\n";
     // Planner with no model must execute nothing (default Null path).
     bool plannerOk = false;
     try {
@@ -283,16 +317,17 @@ int runSelftest() {
     } catch (...) {
         plannerOk = false;
     }
-    std::cout << (plannerOk ? "[PASS] " : "[FAIL] ") << "planner_runs_nothing_without_llm\n";
+    out << (plannerOk ? "[PASS] " : "[FAIL] ") << "planner_runs_nothing_without_llm\n";
     // Provider selection honors env with safe fallback to null.
     const bool providerOk =
         !context.config().model.providerId.empty() &&
         trinity::intelligence::ModelProviderFactory::instance().has(
             context.model().info().providerId);
-    std::cout << (providerOk ? "[PASS] " : "[FAIL] ") << "provider_selection_valid\n";
+    out << (providerOk ? "[PASS] " : "[FAIL] ") << "provider_selection_valid\n";
     allOk = allOk && missOk && mathOk && refuseOk && cadOk && pcbOk && fwOk &&
             visionOk && simOk && researchOk && roboticsOk && modelOk && plannerOk &&
             providerOk;
+    out << (allOk ? "[RESULT] PASS" : "[RESULT] FAIL") << "\n";
     (void)summary;
     context.shutdown();
     return allOk ? 0 : 1;
@@ -301,6 +336,12 @@ int runSelftest() {
 }  // namespace
 
 int main(int argc, char* argv[]) {
+    std::string selftestReport;
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (std::string(argv[i]) == "--report") {
+            selftestReport = argv[i + 1];
+        }
+    }
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--daemon") {
             return trinity::cli::runDaemonFromStdin();
@@ -309,7 +350,7 @@ int main(int argc, char* argv[]) {
             return trinity::cli::runExecFromStdin();
         }
         if (std::string(argv[i]) == "--selftest") {
-            return runSelftest();
+            return runSelftest(selftestReport);
         }
     }
 

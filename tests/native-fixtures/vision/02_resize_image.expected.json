@@ -1,0 +1,14 @@
+{
+  "success": true,
+  "validation_status": "GENERATED",
+  "result": {
+    "output.metadata.width": 4,
+    "output.metadata.height": 3,
+    "output.metadata.channels": 3,
+    "output.metadata.format": "png"
+  },
+  "pending_types": [
+    "Image"
+  ],
+  "pending_files_exist": true
+}

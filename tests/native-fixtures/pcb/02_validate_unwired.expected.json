@@ -1,0 +1,11 @@
+{
+  "success": false,
+  "error_codes": [
+    "geometry_validation_error"
+  ],
+  "validation_status": "INVALID",
+  "result": {
+    "passed": false,
+    "message": "Design failed PCB checks"
+  }
+}

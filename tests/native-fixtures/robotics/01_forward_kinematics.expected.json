@@ -1,0 +1,11 @@
+{
+  "success": true,
+  "validation_status": "VALIDATED",
+  "result": {
+    "joint_count": 2,
+    "chain_source": "engine_default_2link",
+    "end_effector.position.x": 2.0,
+    "end_effector.position.y": 0.0,
+    "end_effector.position.z": 0.0
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "request_id": "fixture-cad-boolean",
+  "engine": "cad",
+  "operation": "boolean",
+  "parameters": {
+    "mode": "subtract",
+    "a": {
+      "type": "standoff"
+    },
+    "b": {
+      "type": "mounting_plate"
+    },
+    "outputs": [
+      "stl",
+      "json"
+    ]
+  }
+}

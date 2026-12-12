@@ -1,0 +1,6 @@
+{
+  "request_id": "fixture-cad-describe",
+  "engine": "cad",
+  "operation": "describe",
+  "parameters": {}
+}

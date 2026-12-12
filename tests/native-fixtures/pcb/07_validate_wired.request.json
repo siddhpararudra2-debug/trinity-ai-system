@@ -1,0 +1,8 @@
+{
+  "request_id": "fixture-pcb-validate-wired",
+  "engine": "pcb",
+  "operation": "validate_design",
+  "parameters": {
+    "design": "${capture:design}"
+  }
+}
