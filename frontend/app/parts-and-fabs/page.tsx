@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
+import DataStatusBadge from '@/components/trinity/DataStatusBadge';
+
 const API = process.env.NEXT_PUBLIC_TRINITY_API_URL ?? 'http://localhost:8000/api';
 
 type Part = {
@@ -14,6 +16,7 @@ type Part = {
   bom_package?: string | null;
   source?: string;
   price_note?: string;
+  data_status?: string;
 };
 type Fab = {
   id: string;
@@ -26,6 +29,7 @@ type Fab = {
   layers?: number | null;
   min_trace_mm?: number | null;
   distance_km?: number;
+  data_status?: string;
 };
 type BomMeta = { totalInr: string; unpricedCount: string };
 
@@ -77,6 +81,7 @@ export default function PartsFabsBrowser() {
   const [recordId, setRecordId] = useState('');
   const [bomRows, setBomRows] = useState<string[][]>([]);
   const [bomMeta, setBomMeta] = useState<BomMeta | null>(null);
+  const [bomStatus, setBomStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -136,16 +141,19 @@ export default function PartsFabsBrowser() {
       if (!response.ok) throw new Error(`BOM request failed (${response.status})`);
       const text = await response.text();
       setBomRows(parseCsv(text));
+      setBomStatus(response.headers.get('X-Data-Status'));
       setBomMeta({
         totalInr: response.headers.get('X-Total-Price-Inr') ?? '0',
         unpricedCount: response.headers.get('X-Unpriced-Count') ?? '0',
       });
     } catch (e) {
+      setBomStatus(null);
       setError(e instanceof Error ? e.message : 'BOM export failed');
     } finally { setBusy(false); }
   }
 
   const shownFabs = fabResults ?? fabs;
+  const fabsStatus = shownFabs[0]?.data_status ?? fabs[0]?.data_status;
   const bomHeader = bomRows[0] ?? [];
   const priceColumn = bomHeader.indexOf('price_inr');
 
@@ -161,7 +169,10 @@ export default function PartsFabsBrowser() {
         {error && <p className="ws-error">{error}</p>}
 
         <section aria-labelledby="parts-title">
-          <h2 id="parts-title">Searchable parts table</h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <h2 id="parts-title" style={{ margin: 0 }}>Searchable parts table</h2>
+            {parts.length > 0 && <DataStatusBadge status={parts[0]?.data_status} testId="parts-data-status" />}
+          </div>
           <input className="ws-input" value={partsQuery} onChange={(e) => setPartsQuery(e.target.value)} placeholder="Search name, value, package, source…" />
           <p className="ws-empty">{filteredParts.length} of {parts.length} parts</p>
           <div style={{ overflowX: 'auto' }}>
@@ -182,7 +193,10 @@ export default function PartsFabsBrowser() {
         </section>
 
         <section aria-labelledby="bom-title">
-          <h2 id="bom-title">Priced BOM view</h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <h2 id="bom-title" style={{ margin: 0 }}>Priced BOM view</h2>
+            {bomMeta && <DataStatusBadge status={bomStatus} testId="bom-data-status" />}
+          </div>
           <div className="ws-form">
             <input className="ws-input" value={recordId} onChange={(e) => setRecordId(e.target.value)} placeholder="record_id" />
             <button className="btn-generate" type="button" onClick={() => void loadPricedBom()} disabled={busy || !recordId.trim()}>LOAD PRICED BOM</button>
@@ -203,7 +217,10 @@ export default function PartsFabsBrowser() {
         </section>
 
         <section aria-labelledby="fabs-title">
-          <h2 id="fabs-title">Fabs search</h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <h2 id="fabs-title" style={{ margin: 0 }}>Fabs search</h2>
+            {fabs.length > 0 && <DataStatusBadge status={fabsStatus} testId="fabs-data-status" />}
+          </div>
           <div className="ws-form">
             <input className="ws-input" value={fabCity} onChange={(e) => setFabCity(e.target.value)} placeholder="city e.g. Pune" />
             <input className="ws-input" value={fabState} onChange={(e) => setFabState(e.target.value)} placeholder="state" />

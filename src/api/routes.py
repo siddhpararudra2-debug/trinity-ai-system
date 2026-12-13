@@ -14,6 +14,7 @@ from fastapi import (
     File,
     HTTPException,
     Query,
+    Response,
     UploadFile,
 )
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
@@ -400,7 +401,11 @@ def _bom_field(line: Any, name: str, default: Any = "") -> Any:
     return default if value is None else value
 
 
-def _priced_bom_rows(lines: list[Any], book: Any) -> list[list[Any]]:
+def _priced_bom_rows(
+    lines: list[Any],
+    book: Any,
+    data_status: str,
+) -> list[list[Any]]:
     """The one priced-BOM row contract shared by CSV and XLSX exports."""
     rows: list[list[Any]] = []
     for line in lines:
@@ -424,6 +429,7 @@ def _priced_bom_rows(lines: list[Any], book: Any) -> list[list[Any]]:
                 _bom_field(line, "package") or "",
                 price_inr,
                 price_updated_on,
+                data_status,
             ]
         )
     return rows
@@ -453,10 +459,10 @@ def _priced_bom_total(rows: list[list[Any]]) -> dict[str, float | int]:
     }
 
 
-def _load_priced_bom(record_id: str) -> list[list[Any]]:
+def _load_priced_bom(record_id: str) -> tuple[list[list[Any]], str]:
     from src.engines.crosscheck.bom import PRICED_BOM_COLUMNS
     from src.engines.crosscheck.record import load_record, DesignRecordError
-    from src.engines.parts.catalog import load_parts, PriceBook
+    from src.engines.parts.catalog import PriceBook, load_parts, parts_data_status
 
     try:
         record = load_record(record_id)
@@ -465,8 +471,12 @@ def _load_priced_bom(record_id: str) -> list[list[Any]]:
     bom = getattr(record, "bom", None)
     if not bom or not bom.get("lines"):
         raise HTTPException(status_code=409, detail="no BOM data in record")
+    data_status = parts_data_status().value
     book = PriceBook(load_parts())
-    return [list(PRICED_BOM_COLUMNS), *_priced_bom_rows(bom["lines"], book)]
+    return (
+        [list(PRICED_BOM_COLUMNS), *_priced_bom_rows(bom["lines"], book, data_status)],
+        data_status,
+    )
 
 
 # 1) GET /api/projects/{id}/bom.csv  � export the priced BOM as CSV.
@@ -477,7 +487,7 @@ async def project_bom_csv(record_id: str) -> StreamingResponse:
     import csv
     import io
 
-    rows = _load_priced_bom(record_id)
+    rows, data_status = _load_priced_bom(record_id)
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerows(rows)
@@ -490,6 +500,7 @@ async def project_bom_csv(record_id: str) -> StreamingResponse:
             "Content-Disposition": f'attachment; filename="{record_id}_bom.csv"',
             "X-Total-Price-Inr": str(totals["total_inr"]),
             "X-Unpriced-Count": str(totals["unpriced_count"]),
+            "X-Data-Status": data_status,
         },
     )
 
@@ -501,7 +512,7 @@ async def project_bom_csv(record_id: str) -> StreamingResponse:
 async def project_bom_xlsx(record_id: str) -> StreamingResponse:
     from io import BytesIO
 
-    rows = _load_priced_bom(record_id)
+    rows, data_status = _load_priced_bom(record_id)
     try:
         import openpyxl
     except ImportError as exc:
@@ -529,6 +540,7 @@ async def project_bom_xlsx(record_id: str) -> StreamingResponse:
             "Content-Disposition": f'attachment; filename="{record_id}_bom.xlsx"',
             "X-Total-Price-Inr": str(totals["total_inr"]),
             "X-Unpriced-Count": str(totals["unpriced_count"]),
+            "X-Data-Status": data_status,
         },
     )
 
@@ -817,20 +829,26 @@ async def export_step(body: dict[str, Any]) -> StreamingResponse:
 # -----------------------------------------------------------
 # 1) GET /api/parts  � list all parts from the catalog.
 @router.get("/parts", response_model=list[dict[str, Any]])
-async def list_parts() -> list[dict[str, Any]]:
-    from src.engines.parts.catalog import load_parts
-    cat = load_parts()
-    return cat.entries()
+async def list_parts(response: Response) -> list[dict[str, Any]]:
+    from src.engines.parts.catalog import load_parts_with_status
+
+    cat, status = load_parts_with_status()
+    response.headers["X-Data-Status"] = status.value
+    return [{**entry, "data_status": status.value} for entry in cat.entries()]
 
 # 2) GET /api/fabs  � list all fabrication directories.
 @router.get("/fabs", response_model=list[dict[str, Any]])
-async def list_fabs() -> list[dict[str, Any]]:
-    from src.engines.parts.catalog import load_fabs
-    return load_fabs()
+async def list_fabs(response: Response) -> list[dict[str, Any]]:
+    from src.engines.parts.catalog import load_fabs_with_status
+
+    fabs, status = load_fabs_with_status()
+    response.headers["X-Data-Status"] = status.value
+    return fabs
 
 
 @router.get("/fabs/search", response_model=list[dict[str, Any]])
 async def find_fabs(
+    response: Response,
     city: str | None = None,
     state: str | None = None,
     lat: float | None = None,
@@ -841,8 +859,10 @@ async def find_fabs(
     required_layers: int | None = None,
     required_min_trace_mm: float | None = None,
 ) -> list[dict[str, Any]]:
-    from src.engines.parts.catalog import search_fabs
+    from src.engines.parts.catalog import load_fabs_with_status, search_fabs
 
+    fabs, status = load_fabs_with_status()
+    response.headers["X-Data-Status"] = status.value
     return search_fabs(
         city=city,
         state=state,
@@ -853,6 +873,7 @@ async def find_fabs(
         min_trace_mm=min_trace_mm,
         required_layers=required_layers,
         required_min_trace_mm=required_min_trace_mm,
+        fabs=fabs,
     )
 
 # 3) GET /api/projects/{id}/bom-priced.csv  � export the priced BOM as CSV
@@ -863,7 +884,7 @@ async def project_bom_priced_csv(record_id: str) -> StreamingResponse:
     import csv
     import io
 
-    rows = _load_priced_bom(record_id)
+    rows, data_status = _load_priced_bom(record_id)
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerows(rows)
@@ -876,6 +897,7 @@ async def project_bom_priced_csv(record_id: str) -> StreamingResponse:
             "Content-Disposition": f'attachment; filename="{record_id}_bom_priced.csv"',
             "X-Total-Price-Inr": str(totals["total_inr"]),
             "X-Unpriced-Count": str(totals["unpriced_count"]),
+            "X-Data-Status": data_status,
         },
     )
 

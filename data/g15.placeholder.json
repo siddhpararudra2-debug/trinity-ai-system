@@ -1,0 +1,65 @@
+{
+  "status": "UNVERIFIED_PLACEHOLDER",
+  "records": [
+    {
+      "id": "PLACEHOLDER-FAB-1",
+      "name": "PLACEHOLDER-1",
+      "city": "PLACEHOLDER-CITY",
+      "state": "PLACEHOLDER-STATE",
+      "lat": 0,
+      "lng": 0,
+      "capabilities": ["PLACEHOLDER_CAPABILITY"],
+      "layers": 999,
+      "min_trace_mm": 999,
+      "source_name": "",
+      "source_url": "",
+      "retrieved_on": "1970-01-01",
+      "verified": false
+    },
+    {
+      "id": "PLACEHOLDER-FAB-2",
+      "name": "PLACEHOLDER-2",
+      "city": "PLACEHOLDER-CITY",
+      "state": "PLACEHOLDER-STATE",
+      "lat": 0,
+      "lng": 0,
+      "capabilities": ["PLACEHOLDER_CAPABILITY"],
+      "layers": 999,
+      "min_trace_mm": 999,
+      "source_name": "",
+      "source_url": "",
+      "retrieved_on": "1970-01-01",
+      "verified": false
+    },
+    {
+      "id": "PLACEHOLDER-FAB-3",
+      "name": "PLACEHOLDER-3",
+      "city": "PLACEHOLDER-CITY",
+      "state": "PLACEHOLDER-STATE",
+      "lat": 0,
+      "lng": 0,
+      "capabilities": ["PLACEHOLDER_CAPABILITY"],
+      "layers": 999,
+      "min_trace_mm": 999,
+      "source_name": "",
+      "source_url": "",
+      "retrieved_on": "1970-01-01",
+      "verified": false
+    },
+    {
+      "id": "PLACEHOLDER-FAB-4",
+      "name": "PLACEHOLDER-4",
+      "city": "PLACEHOLDER-CITY",
+      "state": "PLACEHOLDER-STATE",
+      "lat": 0,
+      "lng": 0,
+      "capabilities": ["PLACEHOLDER_CAPABILITY"],
+      "layers": 999,
+      "min_trace_mm": 999,
+      "source_name": "",
+      "source_url": "",
+      "retrieved_on": "1970-01-01",
+      "verified": false
+    }
+  ]
+}

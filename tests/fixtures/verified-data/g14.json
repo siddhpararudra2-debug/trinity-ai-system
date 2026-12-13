@@ -1,0 +1,14 @@
+{
+  "status": "VERIFIED",
+  "records": [
+    {
+      "id": "p-mcu-001",
+      "price_inr": 123.45,
+      "currency": "INR",
+      "source_name": "TEST ONLY schema fixture",
+      "source_url": "https://example.invalid/g14-test",
+      "retrieved_on": "2026-01-01",
+      "verified": true
+    }
+  ]
+}

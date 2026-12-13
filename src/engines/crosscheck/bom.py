@@ -53,6 +53,7 @@ PRICED_BOM_COLUMNS: tuple[str, ...] = (
     "package",
     "price_inr",
     "price_updated_on",
+    "data_status",
 )
 
 BOM_LINES_KEY = "lines"
@@ -190,13 +191,13 @@ def export_priced_bom_csv(record: DesignRecord, target: Path) -> Path:
     and unpriced lines are handled consistently and the exact-columns
     BOM export contract is untouched.
     """
-    from src.engines.parts.catalog import PriceBook, load_parts
+    from src.engines.parts.catalog import PriceBook, load_parts_with_status
 
     lines = _load_bom_section(record)
     target = Path(target)
     if target.parent != Path("."):
         target.parent.mkdir(parents=True, exist_ok=True)
-    parts_catalog = load_parts()
+    parts_catalog, data_status = load_parts_with_status()
     price_book = PriceBook(parts_catalog)
     with target.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
@@ -223,6 +224,7 @@ def export_priced_bom_csv(record: DesignRecord, target: Path) -> Path:
             else:
                 row.append("no price")
                 row.append("")  # price_updated_on absent
+            row.append(data_status.value)
             writer.writerow(row)
     return target
 

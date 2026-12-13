@@ -1,0 +1,41 @@
+{
+  "status": "UNVERIFIED_PLACEHOLDER",
+  "records": [
+    {
+      "id": "PLACEHOLDER-PART-1",
+      "price_inr": 999,
+      "currency": "INR",
+      "source_name": "",
+      "source_url": "",
+      "retrieved_on": "1970-01-01",
+      "verified": false
+    },
+    {
+      "id": "PLACEHOLDER-PART-2",
+      "price_inr": 0,
+      "currency": "INR",
+      "source_name": "",
+      "source_url": "",
+      "retrieved_on": "1970-01-01",
+      "verified": false
+    },
+    {
+      "id": "PLACEHOLDER-PART-3",
+      "price_inr": 999,
+      "currency": "INR",
+      "source_name": "",
+      "source_url": "",
+      "retrieved_on": "1970-01-01",
+      "verified": false
+    },
+    {
+      "id": "PLACEHOLDER-PART-4",
+      "price_inr": 0,
+      "currency": "INR",
+      "source_name": "",
+      "source_url": "",
+      "retrieved_on": "1970-01-01",
+      "verified": false
+    }
+  ]
+}

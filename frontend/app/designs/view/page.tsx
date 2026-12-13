@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiErrorMessage, executeEngine, type TrinityResult } from '@/lib/api/trinity';
+import DataStatusBadge from '@/components/trinity/DataStatusBadge';
 import FixInspectExplain from '@/components/trinity/FixInspectExplain';
 
 const API = process.env.NEXT_PUBLIC_TRINITY_API_URL ?? 'http://localhost:8000/api';
@@ -21,6 +22,7 @@ type Report = {
   overall_status: 'VERIFIED' | 'WARNING' | 'FAILED' | string;
   checks: Check[];
   status_counts?: Record<string, number>;
+  data_status?: string;
 };
 type DesignRecord = Record<string, unknown> & { record_id?: string };
 
@@ -210,15 +212,24 @@ export default function DesignRecordPage() {
               <p className="eyebrow">Checks</p>
               <h2 id="record-checks-title">PASS / FAIL + evidence</h2>
             </div>
-            <span className={`status-pill ${report?.overall_status === 'VERIFIED' ? 'is-pass' : 'is-failed'}`} data-testid="report-status">
-              {report?.overall_status ?? 'UNKNOWN'}
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              <span className={`status-pill ${report?.overall_status === 'VERIFIED' ? 'is-pass' : 'is-failed'}`} data-testid="report-status">
+                {report?.overall_status ?? 'UNKNOWN'}
+              </span>
+              {report && <DataStatusBadge status={report.data_status} testId="verification-data-status" />}
+            </div>
           </div>
           <p className="ws-empty">
             {report?.overall_status === 'VERIFIED'
               ? 'VERIFIED report — every implemented check passed.'
               : `Not VERIFIED: ${failed.length} FAIL, ${warned.length} WARN, ${passed.length} PASS.`}
           </p>
+          {report && report.data_status !== 'VERIFIED' && (
+            <p className="ws-empty" data-testid="verification-data-warning">
+              Unverified data: parts pricing and fabrication capabilities are {report.data_status ?? 'UNKNOWN'}. No check
+              verdict above consumes them; any price or fab choice that relies on them is not verified.
+            </p>
+          )}
           <div style={{ display: 'grid', gap: 10, marginTop: 16 }}>
             {checks.map((check) => (
               <article className="ws-panel" key={check.check_id}>

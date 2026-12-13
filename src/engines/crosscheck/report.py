@@ -142,6 +142,8 @@ border:1px solid}
 .banner-failed{background:#fbe9e9;border-color:#b43a3a;color:#6d1f1f}
 .overall{font-size:1.5rem;font-weight:700;letter-spacing:.02em;margin:.1rem 0}
 .counts{font-weight:400;font-size:.95rem}
+.data-unverified{margin:.55rem 0 0;padding:.4rem .55rem;border:1px solid
+#b57e1a;border-radius:.35rem;background:#fdf3e0;color:#5f430c;font-size:.9rem}
 .check{background:#fff;border:1px solid #d9dce3;border-left:.3rem solid
 #98a0ac;border-radius:.4rem;padding:.65rem .9rem;margin-bottom:.55rem}
 .check-pass{border-left-color:#2f7d3a}
@@ -176,7 +178,11 @@ def assemble_report(record: DesignRecord) -> dict[str, Any]:
     carries ``{check_id, name, status, reason, location, hint}``; the
     triad is computed here, never read from the record.
     """
+    from src.engines.parts.catalog import fabs_data_status, parts_data_status
+    from src.verified_data import worst_status
+
     checks = run_checks(record)
+    data_status = worst_status(parts_data_status(), fabs_data_status())
     rows = [
         {
             "check_id": result.check_id,
@@ -194,6 +200,7 @@ def assemble_report(record: DesignRecord) -> dict[str, Any]:
         "status_counts": status_counts(checks),
         "checks": rows,
         "inactive_checks": list(INACTIVE_CHECKS),
+        "data_status": data_status.value,
     }
 
 
@@ -225,6 +232,14 @@ def render_html(report: dict[str, Any]) -> str:
         f"<span class=\"counts\"> — {counts['PASS']} pass, "
         f"{counts['WARN']} warn, {counts['FAIL']} fail</span></p>"
     )
+    data_status = str(report.get("data_status", "UNVERIFIED_PLACEHOLDER"))
+    if data_status != "VERIFIED":
+        parts.append(
+            f'<p class="data-unverified"><b>Unverified data.</b> '
+            f"Parts price and fabrication capability data: {_esc(data_status)}. "
+            "The check verdicts above do not consume this data; any pricing "
+            "or fab choice that relies on it is not verified.</p>"
+        )
     parts.append("</header>")
     for row in report["checks"]:
         st = str(row["status"])

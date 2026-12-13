@@ -19,12 +19,18 @@ import json
 from pathlib import Path
 from typing import Any
 
+from src.verified_data import DataStatus, load_dataset
+
 __all__ = [
     "PartsCatalog",
     "PriceBook",
     "fabrications",
+    "fabs_data_status",
     "load_fabs",
+    "load_fabs_with_status",
     "load_parts",
+    "load_parts_with_status",
+    "parts_data_status",
     "price_table",
     "search_fabs",
 ]
@@ -190,7 +196,7 @@ class PriceBook:
 
 
 
-def load_parts(path: Path | None = None) -> PartsCatalog:
+def _load_parts_catalog(path: Path | None = None) -> PartsCatalog:
     """The committed parts table, loaded strictly.
 
     Refusals name the entry: unknown keys, non-ISO dates, duplicate
@@ -239,6 +245,45 @@ def load_parts(path: Path | None = None) -> PartsCatalog:
     return PartsCatalog(entries)
 
 
+def parts_data_status() -> DataStatus:
+    """The G14 dataset status without touching the parts catalog."""
+    _, status = load_dataset("g14")
+    return status
+
+
+def load_parts_with_status(
+    path: Path | None = None,
+) -> tuple[PartsCatalog, DataStatus]:
+    """The parts table plus the G14 price-data status.
+
+    Only ``verified=true`` G14 records overlay the catalog; an
+    unverified record never becomes a price. The status describes the
+    supplied price data, so a fully verified partial price list is
+    ``VERIFIED`` while every part it does not name stays explicitly
+    unpriced.
+    """
+    catalog = _load_parts_catalog(path)
+    records, status = load_dataset("g14")
+    verified = {record["id"]: record for record in records if record["verified"]}
+    if verified:
+        entries = catalog.entries()
+        for entry in entries:
+            record = verified.get(entry["id"])
+            if record is None:
+                continue
+            entry["price_inr"] = float(record["price_inr"])
+            entry["last_updated_on"] = str(record["retrieved_on"])
+            entry["source"] = record["source_name"]
+            entry["price_note"] = f"Verified source: {record['source_name']}"
+        catalog = PartsCatalog(entries)
+    return catalog, status
+
+
+def load_parts(path: Path | None = None) -> PartsCatalog:
+    """The parts table; callers that expose data also read the status."""
+    return load_parts_with_status(path)[0]
+
+
 def fabrications(catalog: PartsCatalog, path: Path | None = None) -> list[dict[str, Any]]:
     """The priced part base resolved to INR quotes: entry plus its
     provenance. Pricing rides the catalog; a null price states None
@@ -266,7 +311,7 @@ def price_table(catalog: PartsCatalog, path: Path | None = None) -> list[dict[st
     return fabrications(catalog, path)
 
 
-def load_fabs(path: Path | None = None) -> list[dict[str, Any]]:
+def _load_fabs_catalog(path: Path | None = None) -> list[dict[str, Any]]:
     """Fab directory + location + mfg capabilities; no booking/lead-time."""
     raw = _load_json(path or _FABS_PATH, "fabs")
     fabs: list[dict[str, Any]] = []
@@ -322,6 +367,86 @@ def load_fabs(path: Path | None = None) -> list[dict[str, Any]]:
             }
         )
     return fabs
+
+
+def fabs_data_status() -> DataStatus:
+    """The status of the fab rows the API/UI would actually show."""
+    _, status = load_fabs_with_status()
+    return status
+
+
+def load_fabs_with_status(
+    path: Path | None = None,
+    *,
+    dataset_root: Path | None = None,
+) -> tuple[list[dict[str, Any]], DataStatus]:
+    """The fab directory plus the G15 capability-data status.
+
+    The committed ``fabs.json`` stays the base directory (names and
+    locations). Only ``verified=true`` G15 records overlay capability
+    fields; a verified record for a new id is appended. Every row
+    carries ``data_status``, and the returned dataset status is the
+    worst row: ``VERIFIED`` only when every shown fab is backed by a
+    verified record, ``PARTIAL`` when some are, and
+    ``UNVERIFIED_PLACEHOLDER`` when none are.
+    """
+    fabs = _load_fabs_catalog(path)
+    records, _ = load_dataset("g15", root=dataset_root)
+    verified = {record["id"]: record for record in records if record["verified"]}
+    seen: set[str] = set()
+
+    for fab in fabs:
+        seen.add(fab["id"])
+        record = verified.get(fab["id"])
+        if record is None:
+            fab["data_status"] = DataStatus.UNVERIFIED_PLACEHOLDER.value
+            continue
+        for key in (
+            "name",
+            "city",
+            "state",
+            "lat",
+            "lng",
+            "capabilities",
+            "layers",
+            "min_trace_mm",
+        ):
+            fab[key] = record[key]
+        fab["data_status"] = DataStatus.VERIFIED.value
+
+    for record_id, record in verified.items():
+        if record_id in seen:
+            continue
+        fabs.append(
+            {
+                "id": record["id"],
+                "name": record["name"],
+                "city": record["city"],
+                "state": record["state"],
+                "lat": record["lat"],
+                "lng": record["lng"],
+                "capabilities": list(record["capabilities"]),
+                "layers": record["layers"],
+                "min_trace_mm": record["min_trace_mm"],
+                "data_status": DataStatus.VERIFIED.value,
+            }
+        )
+
+    verified_rows = sum(
+        1 for fab in fabs if fab["data_status"] == DataStatus.VERIFIED.value
+    )
+    if verified_rows == len(fabs):
+        status = DataStatus.VERIFIED
+    elif verified_rows:
+        status = DataStatus.PARTIAL
+    else:
+        status = DataStatus.UNVERIFIED_PLACEHOLDER
+    return fabs, status
+
+
+def load_fabs(path: Path | None = None) -> list[dict[str, Any]]:
+    """The fab directory rows; callers that expose data also read the status."""
+    return load_fabs_with_status(path)[0]
 
 
 def _norm_text(value: str) -> str:
