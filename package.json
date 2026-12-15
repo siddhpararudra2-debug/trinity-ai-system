@@ -4,11 +4,13 @@
   "private": true,
   "description": "Playwright end-to-end suite for the Trinity AI workspace",
   "scripts": {
+    "build:chat": "tsc -p chat-ui/tsconfig.json",
     "e2e": "playwright test -c frontend/playwright.config.ts",
     "e2e:ui": "playwright test -c frontend/playwright.config.ts --ui",
     "e2e:report": "playwright show-report frontend/playwright-report"
   },
   "devDependencies": {
-    "@playwright/test": "^1.66.0"
+    "@playwright/test": "^1.66.0",
+    "typescript": "^5.9.3"
   }
 }

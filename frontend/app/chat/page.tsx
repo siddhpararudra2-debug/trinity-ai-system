@@ -494,8 +494,8 @@ export default function ChatPage() {
       <div className="grain"></div>
       <div className="hero-photo" aria-hidden="true">
         <video
-          src="/chat-hero.mp4"
-          poster="/chat-poster.svg"
+          src="/app/chat-hero.mp4"
+          poster="/app/chat-poster.svg"
           autoPlay
           loop
           muted

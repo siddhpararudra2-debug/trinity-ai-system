@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <title>trinity.ai</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cg transform='rotate(-30 12 12)'%3E%3Ccircle cx='7.3' cy='3.2' r='1.45'/%3E%3Crect x='5.5' y='4.7' width='3.6' height='14.6' rx='1.8'/%3E%3Crect x='14.9' y='4.7' width='3.6' height='14.6' rx='1.8'/%3E%3Ccircle cx='16.7' cy='20.8' r='1.45'/%3E%3C/g%3E%3C/svg%3E">
+  <style>
+    html, body { background: #000000 !important; color: #ffffff; }
+    :root { color-scheme: dark; --bg: #000000; --text: #ffffff; }
+    html, body { background: #000000; background: var(--bg, #000000); color: #ffffff; color: var(--text, #ffffff); }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; }
+    body { position: relative; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
+    .backdrop { position: fixed; inset: 0; z-index: 0; overflow: hidden; background: #000; }
+    .backdrop video { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+    .wordmark { position: fixed; z-index: 2; top: max(28px, env(safe-area-inset-top)); left: max(32px, env(safe-area-inset-left)); color: #fff; font: 600 16px/1 Inter, system-ui, sans-serif; letter-spacing: -.035em; text-shadow: 0 2px 16px rgba(0,0,0,.55); }
+    .quote-line { position: fixed; z-index: 1; top: 43%; left: 50%; width: min(900px, calc(100vw - 48px)); transform: translate(-50%,-50%); color: rgba(255,255,255,.94); text-align: center; font: 400 clamp(18px, 2.2vw, 27px)/1.35 Inter, system-ui, sans-serif; letter-spacing: -.025em; text-shadow: 0 2px 24px rgba(0,0,0,.75), 0 0 42px rgba(0,0,0,.45); opacity: 1; transition: opacity .45s ease, transform .45s ease; pointer-events: none; }
+    .quote-line.is-changing { opacity: 0; }
+    body.chat-active .quote-line { top: 30px; width: min(650px, calc(100vw - 230px)); transform: translateX(-50%); color: rgba(255,255,255,.82); font-size: 13px; letter-spacing: .005em; }
+    .conversation { display: none; position: fixed; z-index: 1; top: 88px; bottom: 120px; left: 50%; transform: translateX(-50%); width: min(820px, calc(100vw - 40px)); padding: 24px 22px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.22) transparent; border: 1px solid rgba(255,255,255,.14); border-radius: 22px; background: rgba(4,5,7,.16); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); mask-image: linear-gradient(to bottom, transparent 0, #000 20px, #000 calc(100% - 20px), transparent 100%); }
+    body.chat-active .conversation { display: block; }
+    .conversation::-webkit-scrollbar { width: 5px; }
+    .conversation::-webkit-scrollbar-thumb { background: rgba(255,255,255,.22); border-radius: 5px; }
+    .messages { display: flex; flex-direction: column; gap: 18px; min-height: 100%; justify-content: flex-end; }
+    .message-row { display: flex; width: 100%; }
+    .message-row.user { justify-content: flex-end; }
+    .message-row.assistant { justify-content: flex-start; }
+    .bubble { max-width: min(78%, 620px); padding: 13px 16px; border: 1px solid rgba(255,255,255,.16); border-radius: 16px; color: rgba(255,255,255,.96); font: 400 15px/1.55 Inter, system-ui, sans-serif; letter-spacing: -.01em; white-space: pre-wrap; overflow-wrap: anywhere; text-shadow: 0 1px 10px rgba(0,0,0,.4); }
+    .assistant .bubble { border-top-left-radius: 5px; background: rgba(7,8,10,.32); }
+    .user .bubble { border-color: rgba(255,255,255,.2); border-top-right-radius: 5px; background: rgba(255,255,255,.14); }
+    .typing .bubble { color: rgba(255,255,255,.66); font-size: 13px; }
+    .chat-dock { position: fixed; z-index: 2; left: 50%; bottom: max(38px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(680px, calc(100vw - 48px)); height: 66px; display: flex; align-items: center; gap: 12px; padding: 8px 9px 8px 21px; border: 1px solid rgba(255,255,255,.25); border-radius: 18px; background: rgba(5,5,7,.20); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 12px 48px rgba(0,0,0,.20), inset 0 1px 0 rgba(255,255,255,.09); transition: border-color .25s ease, background .25s ease, box-shadow .25s ease; }
+    .chat-dock:focus-within { border-color: rgba(255,255,255,.46); background: rgba(5,5,7,.14); box-shadow: 0 12px 52px rgba(0,0,0,.24), 0 0 28px rgba(255,255,255,.08), inset 0 1px 0 rgba(255,255,255,.13); }
+    .message { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: #fff; font: 400 16px/1.4 Inter, system-ui, sans-serif; caret-color: #fff; }
+    .message::placeholder { color: rgba(255,255,255,.58); }
+    .send { width: 46px; height: 46px; flex: 0 0 46px; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.21); border-radius: 13px; background: rgba(255,255,255,.10); color: white; cursor: pointer; transition: background .2s ease, border-color .2s ease, transform .2s ease; }
+    .send:hover { background: rgba(255,255,255,.19); border-color: rgba(255,255,255,.4); }
+    .send:active { transform: scale(.96); }
+    .send:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+    .send svg { width: 19px; height: 19px; }
+    @media (max-width: 560px) { .wordmark { top: max(22px, env(safe-area-inset-top)); left: max(20px, env(safe-area-inset-left)); } .quote-line { top: 42%; width: calc(100vw - 40px); font-size: 18px; } body.chat-active .quote-line { top: max(24px, env(safe-area-inset-top)); left: auto; right: 20px; transform: none; width: calc(100vw - 150px); font-size: 11px; } .conversation { top: 72px; bottom: 94px; width: calc(100vw - 20px); padding: 18px 13px; border-radius: 18px; } .bubble { max-width: 90%; padding: 11px 13px; font-size: 14px; } .chat-dock { width: calc(100vw - 32px); bottom: max(20px, env(safe-area-inset-bottom)); height: 60px; border-radius: 16px; padding-left: 17px; } .send { width: 42px; height: 42px; flex-basis: 42px; border-radius: 12px; } }
+    @media (prefers-reduced-motion: reduce) { .chat-dock, .send { transition: none !important; } }
+    .attach { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.18); border-radius: 13px; background: rgba(255,255,255,.07); color: rgba(255,255,255,.9); cursor: pointer; transition: background .2s ease, border-color .2s ease, transform .2s ease; }
+    .attach:hover { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.38); }
+    .attach:active { transform: scale(.96); }
+    .attach:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+    .attach svg { width: 19px; height: 19px; }
+    .chat-dock { padding-left: 11px; }
+    .attachment-list { position: fixed; z-index: 3; left: 50%; bottom: max(118px, calc(env(safe-area-inset-bottom) + 106px)); transform: translateX(-50%); width: min(680px, calc(100vw - 48px)); display: flex; flex-wrap: wrap; gap: 7px; }
+    .attachment-list:empty { display: none; }
+    .attachment-chip, .message-attachment { display: flex; align-items: center; gap: 7px; max-width: 100%; padding: 7px 9px; border: 1px solid rgba(255,255,255,.18); border-radius: 11px; background: rgba(5,5,7,.58); color: rgba(255,255,255,.87); font: 400 11px/1.2 Inter, system-ui, sans-serif; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+    .attachment-name { overflow: hidden; max-width: min(260px, 55vw); text-overflow: ellipsis; white-space: nowrap; }
+    .attachment-remove { width: 20px; height: 20px; flex: 0 0 20px; border: 0; border-radius: 50%; background: rgba(255,255,255,.12); color: #fff; font: 400 15px/1 Inter, system-ui, sans-serif; cursor: pointer; }
+    .attachment-remove:hover { background: rgba(255,255,255,.23); }
+    .message-attachments { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+    .message-attachment { padding: 6px 8px; background: rgba(255,255,255,.09); font-size: 10px; }
+    .assistant .message-attachment { background: rgba(7,8,10,.4); }
+    @media (max-width: 560px) { .attach { width: 38px; height: 38px; flex-basis: 38px; border-radius: 12px; } .chat-dock { padding-left: 8px; gap: 8px; } .chat-dock .message { padding-left: 50px; } .attachment-list { bottom: max(90px, calc(env(safe-area-inset-bottom) + 82px)); width: calc(100vw - 32px); } }
+    .header-actions { position: fixed; z-index: 4; top: max(20px, env(safe-area-inset-top)); right: max(28px, env(safe-area-inset-right)); display: flex; align-items: center; gap: 8px; }
+    .header-button, .panel-close { min-height: 38px; padding: 0 14px; border: 1px solid rgba(255,255,255,.19); border-radius: 12px; background: rgba(5,5,7,.20); color: rgba(255,255,255,.88); font: 500 12px/1 Inter, system-ui, sans-serif; cursor: pointer; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); transition: background .2s ease, border-color .2s ease, transform .2s ease; }
+    .header-button:hover, .panel-close:hover { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.38); }
+    .header-button:active, .panel-close:active { transform: scale(.97); }
+    .new-chat-button, .panel-new-chat { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.27); }
+    .quick-start { position: fixed; z-index: 2; top: 54%; left: 50%; width: min(760px, calc(100vw - 48px)); transform: translateX(-50%); display: flex; justify-content: center; flex-wrap: wrap; gap: 9px; transition: opacity .25s ease, transform .25s ease; }
+    body.chat-active .quick-start { opacity: 0; pointer-events: none; transform: translate(-50%, 8px); }
+    .prompt-chip { padding: 10px 14px; border: 1px solid rgba(255,255,255,.17); border-radius: 999px; color: rgba(255,255,255,.82); background: rgba(5,5,7,.18); font: 400 12px/1.2 Inter, system-ui, sans-serif; cursor: pointer; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); transition: background .2s ease, border-color .2s ease, transform .2s ease; }
+    .prompt-chip:hover { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.34); transform: translateY(-2px); }
+    .panel-scrim { position: fixed; z-index: 5; inset: 0; background: rgba(0,0,0,.48); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); opacity: 0; transition: opacity .24s ease; }
+    .panel-scrim:not([hidden]) { display: block; opacity: 1; }
+    .side-panel { position: fixed; z-index: 6; top: 0; bottom: 0; width: min(370px, calc(100vw - 34px)); display: flex; flex-direction: column; padding: max(25px, env(safe-area-inset-top)) 22px max(20px, env(safe-area-inset-bottom)); border: 1px solid rgba(255,255,255,.14); background: rgba(4,5,7,.86); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); box-shadow: 0 0 80px rgba(0,0,0,.4); transition: transform .28s cubic-bezier(.2,.8,.2,1); }
+    .history-panel { left: 0; border-radius: 0 22px 22px 0; transform: translateX(-102%); }
+    .settings-panel { right: 0; border-radius: 22px 0 0 22px; transform: translateX(102%); }
+    .side-panel.is-open { transform: translateX(0); }
+    .panel-heading { display: flex; justify-content: space-between; align-items: center; margin: 5px 0 25px; }
+    .panel-kicker { color: rgba(255,255,255,.48); font: 600 9px/1 Inter, system-ui, sans-serif; letter-spacing: .16em; }
+    .panel-heading h2 { margin-top: 7px; color: rgba(255,255,255,.94); font: 500 22px/1.1 Inter, system-ui, sans-serif; letter-spacing: -.04em; }
+    .panel-close { min-width: 38px; padding: 0; font: 300 25px/1 Inter, system-ui, sans-serif; }
+    .history-search-wrap { display: block; margin-bottom: 11px; }
+    .history-search-wrap input, .setting-input { width: 100%; height: 43px; padding: 0 13px; border: 1px solid rgba(255,255,255,.15); border-radius: 12px; outline: 0; background: rgba(255,255,255,.055); color: #fff; font: 400 13px/1 Inter, system-ui, sans-serif; }
+    .history-search-wrap input::placeholder, .setting-input::placeholder { color: rgba(255,255,255,.43); }
+    .history-search-wrap input:focus, .setting-input:focus { border-color: rgba(255,255,255,.42); }
+    .panel-new-chat { width: 100%; min-height: 43px; border: 1px solid rgba(255,255,255,.23); border-radius: 12px; color: #fff; font: 500 13px/1 Inter, system-ui, sans-serif; cursor: pointer; transition: background .2s ease, border-color .2s ease; }
+    .panel-new-chat:hover { background: rgba(255,255,255,.19); border-color: rgba(255,255,255,.4); }
+    .history-list { display: flex; flex-direction: column; gap: 6px; margin-top: 20px; overflow: auto; }
+    .history-item { display: flex; align-items: center; gap: 8px; min-height: 45px; padding: 4px 6px 4px 12px; border: 1px solid transparent; border-radius: 11px; color: rgba(255,255,255,.8); background: transparent; transition: background .2s ease, border-color .2s ease; }
+    .history-item.is-current, .history-item:hover { border-color: rgba(255,255,255,.13); background: rgba(255,255,255,.075); }
+    .history-open-item { flex: 1; min-width: 0; overflow: hidden; border: 0; background: none; color: inherit; text-align: left; font: 400 12px/1.4 Inter, system-ui, sans-serif; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+    .history-delete { width: 28px; height: 28px; flex: 0 0 28px; border: 0; border-radius: 8px; background: transparent; color: rgba(255,255,255,.48); font: 400 17px/1 Inter, system-ui, sans-serif; cursor: pointer; }
+    .history-delete:hover { background: rgba(255,255,255,.12); color: #fff; }
+    .history-empty { padding: 18px 6px; color: rgba(255,255,255,.48); font: 400 12px/1.55 Inter, system-ui, sans-serif; }
+    .panel-footnote { margin-top: auto; padding-top: 18px; color: rgba(255,255,255,.38); font: 400 10px/1.4 Inter, system-ui, sans-serif; }
+    .setting-label { margin-bottom: 9px; color: rgba(255,255,255,.75); font: 400 12px/1.4 Inter, system-ui, sans-serif; }
+    .save-name { margin-top: 10px; }
+    .settings-divider { height: 1px; margin: 28px 0 20px; background: rgba(255,255,255,.13); }
+    .setting-copy { display: flex; flex-direction: column; gap: 5px; margin-bottom: 15px; color: rgba(255,255,255,.86); font: 500 12px/1.4 Inter, system-ui, sans-serif; }
+    .setting-copy span { color: rgba(255,255,255,.48); font-weight: 400; }
+    .clear-history { align-self: flex-start; padding: 9px 12px; border: 1px solid rgba(255,255,255,.18); border-radius: 10px; background: rgba(255,255,255,.06); color: rgba(255,255,255,.8); font: 400 11px/1 Inter, system-ui, sans-serif; cursor: pointer; transition: background .2s ease; }
+    .clear-history:hover { background: rgba(255,255,255,.14); }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+    @media (max-width: 560px) { .header-actions { top: max(15px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right)); gap: 5px; } .header-button { min-height: 34px; padding: 0 9px; font-size: 10px; } .quick-start { top: 53%; width: calc(100vw - 30px); gap: 7px; } .prompt-chip { padding: 9px 11px; font-size: 10px; } .side-panel { padding-left: 17px; padding-right: 17px; } }
+
+    .mascot-motion { position: absolute; z-index: 5; inset: 0; overflow: visible; border-radius: inherit; pointer-events: none; }
+    .mascot-character { position: absolute; left: 57px; top: -8px; width: 66px; height: 72px; }
+    .ganesha-svg { display: block; width: 66px; height: 72px; overflow: visible; shape-rendering: crispEdges; image-rendering: pixelated; }
+    .runner-body { transform-origin: 16px 28px; transform-box: view-box; }
+    .mascot-motion[data-state="idle"] .runner-body { animation: ganesha-idle 2.2s ease-in-out infinite; }
+    .mascot-motion[data-state="idle"] .arm-eat { transform-box: view-box; transform-origin: 21px 20px; animation: eat-arm 2.2s ease-in-out infinite; }
+    .mascot-motion[data-state="idle"] .laddu { transform-box: view-box; transform-origin: 26px 21px; animation: eat-laddu 2.2s ease-in-out infinite; }
+    .mascot-motion[data-state="working"] .mascot-character { animation: run-across .9s linear infinite alternate; }
+    .mascot-motion[data-state="working"] .runner-body { animation: running-bounce .22s steps(2,end) infinite; }
+    .mascot-motion[data-state="working"] .leg-front { transform-box: view-box; transform-origin: 18px 29px; animation: stride-front .22s ease-in-out infinite alternate; }
+    .mascot-motion[data-state="working"] .leg-back { transform-box: view-box; transform-origin: 14px 29px; animation: stride-back .22s ease-in-out infinite alternate; }
+    .mascot-motion[data-state="working"] .arm-tool { transform-box: view-box; transform-origin: 11px 20px; animation: tool-arm .22s ease-in-out infinite alternate; }
+    .working-hammer { display: none; transform-box: view-box; transform-origin: 5px 8px; }
+    .mascot-motion[data-state="working"] .working-hammer { display: block; animation: hammer-swing .17s steps(2,end) infinite alternate; }
+    .mascot-motion[data-state="working"] .arm-eat { transform-box: view-box; transform-origin: 21px 20px; animation: run-arm .22s ease-in-out infinite alternate; }
+    .mascot-motion[data-state="working"] .laddu { display: none; }
+    @keyframes ganesha-idle { 0%,100% { transform: translateY(0) rotate(-1deg); } 50% { transform: translateY(-3px) rotate(1deg); } }
+    @keyframes eat-arm { 0%,20%,100% { transform: rotate(0); } 45%,70% { transform: rotate(88deg); } }
+    @keyframes eat-laddu { 0%,20%,100% { transform: scale(1); opacity:1; } 45% { transform: scale(.8); opacity:1; } 63% { transform: scale(.12); opacity:.1; } 78% { transform: scale(1); opacity:1; } }
+    @keyframes run-across { from { left: 57px; } to { left: calc(100% - 122px); } }
+    @keyframes running-bounce { 0%,100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-4px) rotate(2deg); } }
+    @keyframes stride-front { from { transform: rotate(-34deg); } to { transform: rotate(34deg); } }
+    @keyframes stride-back { from { transform: rotate(32deg); } to { transform: rotate(-32deg); } }
+    @keyframes tool-arm { from { transform: rotate(-14deg); } to { transform: rotate(20deg); } }
+    @keyframes run-arm { from { transform: rotate(16deg); } to { transform: rotate(-14deg); } }
+    @keyframes hammer-swing { from { transform: rotate(-32deg); } to { transform: rotate(34deg); } }
+    .chat-dock .message { position: relative; z-index: 2; padding-left: 72px; }
+    .chat-dock .attach, .chat-dock .send { position: relative; z-index: 6; }
+    @media (max-width: 560px) { .mascot-character { left: 50px; width: 58px; height: 66px; } .ganesha-svg { width:58px; height:66px; } .chat-dock .message { padding-left: 64px; } @keyframes run-across { from { left: 50px; } to { left: calc(100% - 112px); } } }
+    @media (prefers-reduced-motion: reduce) { .runner-body, .mascot-character, .leg-front, .leg-back, .arm-tool, .arm-eat, .working-hammer, .laddu { animation-duration: 1.2s !important; animation-iteration-count: 1 !important; } }
+
+    /* Integrated backend result elements. New selectors only: the original
+       layout, bubbles, mascot and panel rules above are untouched. Every
+       value below reuses the existing palette, fonts, radii and spacing. */
+    .result-block { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .result-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .result-chip { display: inline-block; padding: 4px 8px; border: 1px solid rgba(255,255,255,.16); border-radius: 999px; background: rgba(255,255,255,.06); color: rgba(255,255,255,.72); font: 500 10px/1.2 Inter, system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+    .result-chip.is-ok { border-color: rgba(139, 214, 154, .38); color: rgba(196, 240, 203, .94); }
+    .result-chip.is-fail { border-color: rgba(255, 132, 120, .42); color: rgba(255, 196, 190, .95); }
+    .data-badge { display: inline-block; padding: 4px 8px; border: 1px solid #b57e1a; border-radius: 999px; background: rgba(181, 126, 26, .18); color: #f3d08b; font: 500 10px/1.2 Inter, system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+    .artifact-links { display: flex; flex-wrap: wrap; gap: 6px; }
+    .artifact-link { display: inline-flex; align-items: center; min-height: 28px; padding: 0 9px; border: 1px solid rgba(255,255,255,.19); border-radius: 9px; background: rgba(255,255,255,.07); color: rgba(255,255,255,.9); font: 500 11px/1 Inter, system-ui, sans-serif; text-decoration: none; transition: background .2s ease, border-color .2s ease; }
+    .artifact-link:hover { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.38); }
+    .error-code { color: rgba(255, 164, 154, .95); font: 600 10px/1.2 Inter, system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+    .error-message { color: rgba(255,255,255,.9); font: 400 13px/1.5 Inter, system-ui, sans-serif; white-space: pre-wrap; }
+    .error-details { max-height: 92px; overflow: auto; padding: 7px 9px; border: 1px solid rgba(255,255,255,.13); border-radius: 9px; background: rgba(7,8,10,.36); color: rgba(255,255,255,.62); font: 400 10px/1.45 Inter, system-ui, sans-serif; white-space: pre-wrap; }
+    .workspace-links { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+    .workspace-link { display: flex; align-items: center; min-height: 41px; padding: 0 13px; border: 1px solid rgba(255,255,255,.18); border-radius: 10px; background: rgba(255,255,255,.06); color: rgba(255,255,255,.8); font: 400 12px/1 Inter, system-ui, sans-serif; text-decoration: none; transition: background .2s ease, border-color .2s ease; }
+    .workspace-link:hover { background: rgba(255,255,255,.14); border-color: rgba(255,255,255,.38); }
+  </style>
+</head>
+<body style="background:#000;color:#fff">
+  <div class="backdrop" aria-hidden="true">
+    <video id="hero-motion" autoplay muted loop playsinline preload="auto" disablepictureinpicture>
+      <source src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260818_072341_50851634-bbc3-4c33-9acc-7647d4db44aa.mp4" type="video/mp4">
+    </video>
+  </div>
+  <div class="wordmark" aria-label="trinity.ai">trinity.ai</div>
+  <nav class="header-actions" aria-label="Chat controls">
+    <button class="header-button" id="history-open" type="button" aria-label="Open chat history">History</button>
+    <button class="header-button" id="settings-open" type="button" aria-label="Open settings">Settings</button>
+    <button class="header-button new-chat-button" id="new-chat" type="button">+ New chat</button>
+  </nav>
+  <div class="quote-line" aria-live="polite">Ready when you are.</div>
+  <div class="quick-start" aria-label="Suggested prompts">
+    <button type="button" class="prompt-chip" data-prompt="Help me brainstorm a project idea">Brainstorm an idea</button>
+    <button type="button" class="prompt-chip" data-prompt="Help me make a plan for this week">Make a plan</button>
+    <button type="button" class="prompt-chip" data-prompt="I want to learn something new. Where should I start?">Learn something new</button>
+  </div>
+  <section class="conversation" aria-label="Conversation" aria-live="polite">
+    <div class="messages" id="messages"></div>
+  </section>
+  <div class="panel-scrim" id="panel-scrim" hidden></div>
+  <aside class="side-panel history-panel" id="history-panel" aria-label="Chat history" aria-hidden="true">
+    <div class="panel-heading"><div><span class="panel-kicker">YOUR SPACE</span><h2>History</h2></div><button class="panel-close" data-close-panel type="button" aria-label="Close history">×</button></div>
+    <label class="history-search-wrap"><span class="sr-only">Search chats</span><input id="history-search" type="search" placeholder="Search chats..."></label>
+    <button class="panel-new-chat" id="panel-new-chat" type="button">+ Start a new chat</button>
+    <div class="history-list" id="history-list"></div>
+    <p class="panel-footnote">Your chats are saved on this device.</p>
+  </aside>
+  <aside class="side-panel settings-panel" id="settings-panel" aria-label="Settings" aria-hidden="true">
+    <div class="panel-heading"><div><span class="panel-kicker">PREFERENCES</span><h2>Settings</h2></div><button class="panel-close" data-close-panel type="button" aria-label="Close settings">×</button></div>
+    <label class="setting-label" for="name-setting">What should Trinity call you?</label>
+    <input class="setting-input" id="name-setting" type="text" maxlength="32" placeholder="Your name">
+    <button class="panel-new-chat save-name" id="save-name" type="button">Save name</button>
+    <div class="settings-divider"></div>
+    <div class="setting-copy"><strong>Chat history</strong><span>Remove saved conversations from this device.</span></div>
+    <button class="clear-history" id="clear-history" type="button">Clear all chats</button>
+    <div class="settings-divider"></div>
+    <div class="setting-copy"><strong>Workspace</strong><span>Open the engineering workspace.</span></div>
+    <nav class="workspace-links" id="workspace-links" aria-label="Engineering workspace">
+      <a class="workspace-link" href="/app/projects">Projects</a>
+      <a class="workspace-link" href="/app/designs/view">Designs</a>
+      <a class="workspace-link" href="/app/parts-and-fabs">Parts &amp; fabs</a>
+    </nav>
+    <p class="panel-footnote">trinity.ai</p>
+  </aside>
+  <div class="attachment-list" id="attachment-list" aria-live="polite"></div>
+  <form class="chat-dock" aria-label="Send a message" autocomplete="off">
+    <div class="mascot-motion" id="mascot-motion" data-state="idle" aria-hidden="true">
+      <div class="mascot-character">
+        <svg class="ganesha-svg" viewBox="0 0 32 36" shape-rendering="crispEdges" role="presentation">
+          <g class="runner-body">
+            <g class="legs">
+              <path class="leg leg-back" d="M13 27h4v3h-2v2h-2v1H9v-1H8v-2h3v-1h2z" fill="#c85f35" stroke="#4c2118" stroke-width="1" stroke-linejoin="miter"/>
+              <path class="leg leg-front" d="M18 27h3v2h2v2h3v2h-1v1h-7v-1h-1v-3h1z" fill="#ed8950" stroke="#4c2118" stroke-width="1" stroke-linejoin="miter"/>
+            </g>
+            <path class="torso" d="M11 19h10v1h2v2h1v5h-2v2H10v-1H9v-7h2z" fill="#e77a45" stroke="#4c2118" stroke-width="1" stroke-linejoin="miter"/>
+            <path d="M12 22h2v1h-2zm6 0h2v1h-2zm-5 3h6v1h-6z" fill="#f5b276"/>
+            <g class="arm-tool">
+              <path d="M11 20H9v-1H7v2h2v2h3z" fill="#e98752" stroke="#4c2118" stroke-width="1" stroke-linejoin="miter"/>
+            </g>
+            <g class="arm-eat">
+              <path d="M21 20h2v1h2v2h-2v2h-3z" fill="#ed9a5e" stroke="#4c2118" stroke-width="1" stroke-linejoin="miter"/>
+              <path d="M23 22h2v2h-2z" fill="#f0a268" stroke="#4c2118" stroke-width=".8"/>
+              <g class="laddu">
+                <path d="M25 19h3v1h1v3h-1v1h-3v-1h-1v-3h1z" fill="#e7a345" stroke="#71351f" stroke-width=".8" stroke-linejoin="miter"/>
+                <path d="M26 20h1v1h-1zm2 2h1v1h-1z" fill="#fff0bd"/>
+              </g>
+            </g>
+            <g class="head">
+              <path d="M10 9H8V8H6V9H5v1H4v5h1v2h2v1h3v-2h1V11h-1z" fill="#e88a53" stroke="#4c2118" stroke-width="1" stroke-linejoin="miter"/>
+              <path d="M22 9h2V8h2v1h1v1h1v5h-1v2h-2v1h-3v-2h-1v-6h1z" fill="#e88a53" stroke="#4c2118" stroke-width="1" stroke-linejoin="miter"/>
+              <path d="M11 7h10v1h2v2h1v6h-1v2h-2v1h-9v-1h-2v-2H9v-6h1V8h1z" fill="#f09a5e" stroke="#4c2118" stroke-width="1" stroke-linejoin="miter"/>
+              <g class="crown">
+                <path d="M11 8V6h2V4h2V2h2v2h2v2h2v2z" fill="#d98c4e" stroke="#4c2118" stroke-width="1" stroke-linejoin="miter"/>
+                <path d="M13 6h6v1h-6zm-1 2h8v1h-8z" fill="#f2b566"/>
+                <rect x="15" y="3" width="2" height="2" fill="#ffcd77" stroke="#4c2118" stroke-width=".5"/>
+              </g>
+              <rect x="12" y="11" width="2" height="2" fill="#351a16"/><rect x="18" y="11" width="2" height="2" fill="#351a16"/>
+              <path d="M15 14h2v4h1v2h2v2h-1v1h-3v-1h-1v-2h-1v-4h1z" fill="#e77f4b" stroke="#4c2118" stroke-width="1" stroke-linejoin="miter"/>
+              <path d="M15 15h1v4h1v2h2v1h-2v-1h-2v-2h-1v-3h1z" fill="#f3a267"/>
+              <path d="M11 16h2v1h-1v2h-2v-1h1zm9 0h2v2h1v1h-2v-2h-1z" fill="#fff0d1"/>
+            </g>
+          </g>
+          <g class="working-hammer">
+            <path d="M4 8h3v14H6v1H4v-1H3v-2h1z" fill="#9b6339" stroke="#4c2118" stroke-width="1" stroke-linejoin="miter"/>
+            <path d="M0 4h3V3h3v1h4v2H9v2H7V7H4v2H2V7H0z" fill="#b9c1c7" stroke="#40231e" stroke-width="1" stroke-linejoin="miter"/>
+            <path d="M1 4h2v2H1zm5 0h3v1H6z" fill="#e0e3e5"/>
+            <path d="M5 10h1v9H5z" fill="#d69a58"/>
+          </g>        </svg>
+      </div>
+    </div>
+    <button class="attach" id="attach-trigger" type="button" aria-label="Attach files" title="Attach files">
+      <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+    </button>
+    <input id="file-input" type="file" hidden multiple accept=".docx,.pptx,.md,.markdown,.step,.stp,.iges,.igs,.stl,.dwg,.dxf,.3mf,.obj,.f3d,.scad,.3dm,.3ds,.sldprt,.sldasm,.kicad_pcb,.kicad_sch,.kicad_mod,.brd,.sch,.pcb,.pcbdoc,.schdoc,.gbr,.ger,.drl,.ipc2581">
+    <input class="message" type="text" aria-label="Message" placeholder="Message Trinity..." autocomplete="off" spellcheck="true" maxlength="2000">
+    <button class="send" type="submit" aria-label="Send message">
+      <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 10h13M10 4l6 6-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+  </form>
+  <script type="module" src="./chatbot.ui.js"></script>
+</body>
+</html>

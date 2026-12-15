@@ -139,6 +139,11 @@ if (-not (Test-Path $exported)) {
 }
 New-Item -ItemType Directory -Force -Path (Join-Path $stage "web") | Out-Null
 Copy-Item (Join-Path $root "frontend/out/*") (Join-Path $stage "web") -Recurse -Force
+# The standalone chat UI is the front door at "/", so it ships beside the
+# Next export instead of inside it. Only the two servable files are copied.
+New-Item -ItemType Directory -Force -Path (Join-Path $stage "chat") | Out-Null
+Copy-Item (Join-Path $root "chat-ui/chatbot.ui.html") (Join-Path $stage "chat") -Force
+Copy-Item (Join-Path $root "chat-ui/chatbot.ui.js") (Join-Path $stage "chat") -Force
 
 # 4. Launcher: set the bundle environment, then start the single API
 # process that serves the UI and the native bridge.
@@ -149,6 +154,7 @@ setlocal
 set HERE=%~dp0
 if "%TRINITY_API_PORT%"=="" set TRINITY_API_PORT=8000
 set TRINITY_UI_DIR=%HERE%web
+set TRINITY_CHAT_UI_DIR=%HERE%chat
 set TRINITY_NATIVE_EXEC=%HERE%native\Trinity.exe
 set TRINITY_QT_BIN=%HERE%native
 set TRINITY_APP_VERSION=%%VERSION%%

@@ -94,7 +94,9 @@ These exist but are not part of the seven required flows:
   the backend gets `TRINITY_NATIVE_EXEC` and the engine specs assert native
   results. Otherwise the same specs assert the truthful
   capability-unavailable path and are tagged `@no-native`.
-- The suite uses dedicated ports (API 8011, web 3101) with
-  `reuseExistingServer: false`.
+- The suite uses one dedicated origin (`127.0.0.1:3101`) with
+  `reuseExistingServer: false`: the launcher builds the Next static export,
+  then FastAPI serves the chat UI at `/`, the export at `/app` and the API at
+  `/api` from that single process.
 - The verification/inspect records are created from a real CAD engine result
   at test time; no committed design-record fixture is required.

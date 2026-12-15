@@ -87,3 +87,85 @@ def test_upload_does_not_trust_the_client_filename(client):
 def test_upload_route_is_documented(client):
     spec = client.get("/openapi.json").json()
     assert "post" in spec["paths"].get("/api/uploads", {})
+
+
+ATTACHMENT_EXTENSIONS = [
+    "docx",
+    "pptx",
+    "md",
+    "markdown",
+    "step",
+    "stp",
+    "iges",
+    "igs",
+    "stl",
+    "dwg",
+    "dxf",
+    "3mf",
+    "obj",
+    "f3d",
+    "scad",
+    "3dm",
+    "3ds",
+    "sldprt",
+    "sldasm",
+    "kicad_pcb",
+    "kicad_sch",
+    "kicad_mod",
+    "brd",
+    "sch",
+    "pcb",
+    "pcbdoc",
+    "schdoc",
+    "gbr",
+    "ger",
+    "drl",
+    "ipc2581",
+]
+
+
+@pytest.mark.parametrize("extension", ATTACHMENT_EXTENSIONS)
+def test_attachment_accepts_every_extension_the_chat_ui_offers(client, extension):
+    response = client.post(
+        "/api/uploads/attachments",
+        files={"file": (f"design.{extension}", b"attachment-bytes", "application/octet-stream")},
+    )
+    assert response.status_code == 200, response.text
+    ref = response.json()
+    assert ref["type"] == "upload"
+    assert ref["size_bytes"] == len(b"attachment-bytes")
+    assert len(ref["checksum"]) == 64
+
+
+def test_attachment_rejects_an_unknown_extension(client):
+    response = client.post(
+        "/api/uploads/attachments",
+        files={"file": ("payload.exe", b"MZ\x90", "application/octet-stream")},
+    )
+    assert response.status_code == 422
+    error = response.json()["errors"][0]
+    assert error["code"] == "request_validation_error"
+    assert "step" in error["details"]["supported"]
+
+
+def test_attachment_rejects_an_empty_file(client):
+    response = client.post(
+        "/api/uploads/attachments", files={"file": ("empty.step", b"", "application/octet-stream")}
+    )
+    assert response.status_code == 422
+    assert "empty" in response.json()["errors"][0]["message"].lower()
+
+
+def test_attachment_rejects_a_file_over_the_limit(client):
+    oversized = b"x" * (settings.max_upload_bytes + 1024)
+    response = client.post(
+        "/api/uploads/attachments",
+        files={"file": ("huge.step", oversized, "application/octet-stream")},
+    )
+    assert response.status_code == 422
+    assert "limit" in response.json()["errors"][0]["message"].lower()
+
+
+def test_attachment_route_is_documented(client):
+    spec = client.get("/openapi.json").json()
+    assert "post" in spec["paths"].get("/api/uploads/attachments", {})

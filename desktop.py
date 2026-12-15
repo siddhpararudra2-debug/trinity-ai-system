@@ -224,13 +224,13 @@ def main() -> int:
 
         step("waiting for both to answer")
         api_ok = wait_healthy(f"{api_url}/api/health", api, 90, "api")
-        web_ok = wait_healthy(f"{web_url}/", web, 120, "frontend")
+        web_ok = wait_healthy(f"{web_url}/app", web, 120, "frontend")
         if not (api_ok and web_ok):
             warn("the stack did not come up; see .run/api.log and .run/web.log")
             return 1
 
         ok(f"api      {api_url}  (health ok)")
-        ok(f"frontend {web_url}  (200 ok)")
+        ok(f"frontend {web_url}/app  (200 ok)")
         ok(f"logs     {run_dir}")
 
         # /api/health only proves the process is up. Every engine here is
@@ -267,12 +267,12 @@ def main() -> int:
         except ImportError:
             warn("pywebview is not installed; opening the system browser instead")
             ok("pip install -r requirements-desktop.txt for a native window")
-            webbrowser.open(web_url)
+            webbrowser.open(f"{web_url}/app")
             while api.poll() is None and web.poll() is None:
                 time.sleep(0.5)
             return 0
 
-        webview.create_window("Trinity AI", web_url, width=1440, height=900)
+        webview.create_window("Trinity AI", f"{web_url}/app", width=1440, height=900)
 
         if args.window_timeout > 0:
             # webview.start() blocks until every window closes, so the

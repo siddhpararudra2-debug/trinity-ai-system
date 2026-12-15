@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { getArtifactUrl } from '@/lib/api/trinity';
 
 const API = process.env.NEXT_PUBLIC_TRINITY_API_URL ?? 'http://localhost:8000/api';
@@ -121,7 +122,7 @@ export default function SavedProjects() {
             <table><thead><tr><th>record_id</th><th>created_at</th><th>updated_at</th><th>app_version</th><th>snapshots / restore</th><th>error</th></tr></thead>
               <tbody>{projects.map((project) => (
                 <tr key={project.record_id}>
-                  <td><a href={`/designs/view?record=${encodeURIComponent(project.record_id)}`}>{project.record_id}</a></td>
+                  <td><Link href={`/designs/view?record=${encodeURIComponent(project.record_id)}`}>{project.record_id}</Link></td>
                   <td>{project.created_at ?? ''}</td><td>{project.updated_at ?? ''}</td><td>{project.app_version ?? ''}</td>
                   <td><button className="btn-generate" type="button" onClick={() => void toggleSnapshots(project.record_id)} disabled={busy}>SNAPSHOTS</button></td>
                   <td>{project.error ?? ''}</td>

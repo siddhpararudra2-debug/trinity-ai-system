@@ -68,6 +68,8 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 mv packaging/dist/trinity-api "$OUT/api"
 cp -r frontend/out "$OUT/web"
+mkdir -p "$OUT/chat"
+cp chat-ui/chatbot.ui.html chat-ui/chatbot.ui.js "$OUT/chat/"
 cp packaging/trinity.sh "$OUT/trinity.sh"
 chmod +x "$OUT/api/trinity-api" "$OUT/trinity.sh"
 printf 'bundler: api/ (Python engines + OpenCascade kernel) + web/ (static UI)\n' \

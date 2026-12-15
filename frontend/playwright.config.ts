@@ -5,9 +5,9 @@ import path from 'node:path';
 /**
  * Trinity E2E configuration.
  *
- * The suite deliberately uses its own ports (8011 / 3101) so it never
+ * The suite deliberately uses its own origin (127.0.0.1:3101) so it never
  * attaches to a developer's running stack: reuseExistingServer is false and
- * the health checks must answer on these ports before any test starts.
+ * the health check must answer on that origin before any test starts.
  *
  * Native mode is detected once, here, from the shipped Win64 binary. The
  * backend is told to use it through TRINITY_NATIVE_EXEC; when the binary is
@@ -27,14 +27,13 @@ const nativeExe = path.join(
 );
 export const nativeMode = fs.existsSync(nativeExe);
 
-const apiPort = 8011;
-const webPort = 3101;
+const apiPort = 3101;
 const apiOrigin = `http://127.0.0.1:${apiPort}`;
-const webOrigin = `http://127.0.0.1:${webPort}`;
-const python = process.env.PYTHON || 'python';
+const webOrigin = apiOrigin;
 
 const backendEnv: Record<string, string> = {
   ...process.env as Record<string, string>,
+  TRINITY_API_PORT: String(apiPort),
   TRINITY_ENV: 'development',
   TRINITY_AUTH_ENABLED: 'false',
   TRINITY_CORS_ORIGINS: webOrigin,
@@ -49,12 +48,6 @@ const backendEnv: Record<string, string> = {
   MODEL_PROVIDER: '',
   OPENAI_API_KEY: '',
   ANTHROPIC_API_KEY: '',
-};
-
-const frontendEnv: Record<string, string> = {
-  ...process.env as Record<string, string>,
-  NEXT_PUBLIC_TRINITY_API_URL: `${apiOrigin}/api`,
-  NEXT_TELEMETRY_DISABLED: '1',
 };
 
 export default defineConfig({
@@ -87,24 +80,17 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `${python} -m uvicorn src.main:app --host 127.0.0.1 --port ${apiPort}`,
+      // One process and one origin: build the Next export, then serve it
+      // from FastAPI at /app with the chat UI at /. Same-origin /api calls
+      // need no CORS and match the packaged bundle exactly.
+      command: 'node frontend/e2e/start-stack.mjs',
       cwd: repoRoot,
       url: `${apiOrigin}/api/health`,
       reuseExistingServer: false,
-      timeout: 120_000,
+      timeout: 300_000,
       stdout: 'pipe',
       stderr: 'pipe',
       env: backendEnv,
-    },
-    {
-      command: `npm run dev -- --hostname 127.0.0.1 --port ${webPort}`,
-      cwd: path.join(repoRoot, 'frontend'),
-      url: webOrigin,
-      reuseExistingServer: false,
-      timeout: 120_000,
-      stdout: 'pipe',
-      stderr: 'pipe',
-      env: frontendEnv,
     },
   ],
 });

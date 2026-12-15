@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import { expect, type APIRequestContext, type Download, type Page } from '@playwright/test';
 
-export const API_URL = process.env.E2E_API_URL ?? 'http://127.0.0.1:8011/api';
+export const API_URL = process.env.E2E_API_URL ?? 'http://127.0.0.1:3101/api';
 
 /**
  * Replace a field's whole value. Playwright's fill() appends to this
@@ -24,13 +24,13 @@ export type EngineJob = Record<string, unknown> & {
 
 /** Open the workspace and wait until React has hydrated the command bar. */
 export async function gotoWorkspace(page: Page): Promise<void> {
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.getByTestId('requirement-input')).toHaveAttribute('data-hydrated', 'true');
 }
 
 /** Open the stored-record page after hydration (its inputs are client-only). */
 export async function gotoRecordPage(page: Page): Promise<void> {
-  await page.goto('/designs/view');
+  await page.goto('/app/designs/view');
   await expect(page.getByTestId('design-record-page')).toHaveAttribute('data-hydrated', 'true');
 }
 

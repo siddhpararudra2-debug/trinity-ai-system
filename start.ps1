@@ -232,7 +232,7 @@ $api = Start-Process -FilePath 'python' `
 # --- readiness
 Write-Step 'waiting for both to answer'
 $apiUp = Wait-Http "$apiUrl/api/health" 'api' $api 90
-$webUp = Wait-Http "$webUrl/" 'web' $web 120
+$webUp = Wait-Http "$webUrl/app" 'web' $web 120
 
 if (-not $apiUp) {
     Write-Bad "api never became healthy at $apiUrl/api/health"
@@ -242,7 +242,7 @@ if (-not $apiUp) {
     exit 1
 }
 if (-not $webUp) {
-    Write-Bad "frontend never answered at $webUrl/"
+    Write-Bad "frontend never answered at $webUrl/app"
     Show-Tail (Join-Path $runDir 'web.err.log') 25
     Stop-Child $web 'frontend'
     Stop-Child $api 'api'
@@ -250,7 +250,7 @@ if (-not $webUp) {
 }
 
 Write-Ok "api      $apiUrl  (health ok)"
-Write-Ok "frontend $webUrl  (200 ok)"
+Write-Ok "frontend $webUrl/app  (200 ok)"
 Write-Ok "logs     $runDir"
 
 # A 200 from /api/health says the process is up, not that any engine works.
@@ -284,8 +284,8 @@ if ($native) {
 }
 
 if (-not $NoBrowser) {
-    Start-Process $webUrl | Out-Null
-    Write-Ok "opened $webUrl"
+    Start-Process "$webUrl/app" | Out-Null
+    Write-Ok "opened $webUrl/app"
 }
 
 Write-Step 'running. Ctrl+C to stop both.'

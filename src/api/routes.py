@@ -923,23 +923,57 @@ async def project_from_design(record: dict[str, Any]) -> dict[str, Any]:
 # inside OpenCascade with a decode error instead of being refused here.
 UPLOAD_IMAGE_EXTENSIONS = frozenset({"png", "jpg", "jpeg", "bmp"})
 
+# Document, CAD and PCB extensions the chat dock can attach. Kept in step with
+# the file-input accept list in chat-ui/chatbot.ui.html. Attachments are stored
+# as artifacts; no engine claims to parse every one of them yet.
+UPLOAD_ATTACHMENT_EXTENSIONS = frozenset(
+    {
+        "docx",
+        "pptx",
+        "md",
+        "markdown",
+        "step",
+        "stp",
+        "iges",
+        "igs",
+        "stl",
+        "dwg",
+        "dxf",
+        "3mf",
+        "obj",
+        "f3d",
+        "scad",
+        "3dm",
+        "3ds",
+        "sldprt",
+        "sldasm",
+        "kicad_pcb",
+        "kicad_sch",
+        "kicad_mod",
+        "brd",
+        "sch",
+        "pcb",
+        "pcbdoc",
+        "schdoc",
+        "gbr",
+        "ger",
+        "drl",
+        "ipc2581",
+    }
+)
 
-@router.post("/uploads", response_model=ArtifactOut)
-async def upload_image(file: UploadFile = File(...)) -> dict:
-    """Store an uploaded image as an artifact and return its reference.
 
-    Uploads go through ArtifactManager like any engine output, so the file
-    gets a SHA-256 checksum and a database row. The returned artifact_id is
-    what the vision engine takes; the bridge resolves it to a concrete path
-    before handing it to the native process.
-    """
+async def _store_upload(
+    file: UploadFile, supported: frozenset[str], label: str
+) -> dict:
+    """Validate, stream and store one upload without trusting its filename."""
     suffix = Path(file.filename or "").suffix.lower().lstrip(".")
-    if suffix not in UPLOAD_IMAGE_EXTENSIONS:
+    if suffix not in supported:
         raise RequestValidationError(
-            "Unsupported image type",
+            f"Unsupported {label} type",
             details={
                 "filename": file.filename,
-                "supported": sorted(UPLOAD_IMAGE_EXTENSIONS),
+                "supported": sorted(supported),
             },
         )
 
@@ -978,6 +1012,29 @@ async def upload_image(file: UploadFile = File(...)) -> dict:
         "size_bytes": ref.size_bytes,
         "checksum": ref.checksum,
     }
+
+
+@router.post("/uploads", response_model=ArtifactOut)
+async def upload_image(file: UploadFile = File(...)) -> dict:
+    """Store an uploaded image as an artifact and return its reference.
+
+    Uploads go through ArtifactManager like any engine output, so the file
+    gets a SHA-256 checksum and a database row. The returned artifact_id is
+    what the vision engine takes; the bridge resolves it to a concrete path
+    before handing it to the native process.
+    """
+    return await _store_upload(file, UPLOAD_IMAGE_EXTENSIONS, "image")
+
+
+@router.post("/uploads/attachments", response_model=ArtifactOut)
+async def upload_attachment(file: UploadFile = File(...)) -> dict:
+    """Store a chat attachment (document, CAD or PCB file) as an artifact.
+
+    The chat dock uploads before it plans, so a file is checksummed and
+    tracked even when the request is only conversational. Engines that later
+    consume an attachment receive the returned artifact_id, never a path.
+    """
+    return await _store_upload(file, UPLOAD_ATTACHMENT_EXTENSIONS, "attachment")
 
 
 @router.post("/math/solve", response_model=ToolResponse)

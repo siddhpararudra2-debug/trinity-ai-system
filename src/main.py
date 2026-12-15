@@ -116,8 +116,33 @@ from src.api.billing import router as billing_router  # noqa: E402
 
 app.include_router(billing_router)
 
+# Chat UI: the standalone interface from chat-ui/ is the front door at "/".
+# Only its HTML and compiled script are exposed; baseline screenshots, docs
+# and TypeScript sources stay private. The directory can be overridden for a
+# packaged bundle with TRINITY_CHAT_UI_DIR.
+_chat_ui_dir = Path(
+    os.getenv(
+        "TRINITY_CHAT_UI_DIR",
+        str(Path(__file__).resolve().parent.parent / "chat-ui"),
+    )
+)
+_chat_ui_html = _chat_ui_dir / "chatbot.ui.html"
+_chat_ui_js = _chat_ui_dir / "chatbot.ui.js"
+if _chat_ui_html.is_file() and _chat_ui_js.is_file():
+    from fastapi.responses import FileResponse
+
+    @app.get("/", include_in_schema=False)
+    def chat_ui() -> FileResponse:
+        return FileResponse(str(_chat_ui_html), media_type="text/html")
+
+    @app.get("/chatbot.ui.js", include_in_schema=False)
+    def chat_ui_script() -> FileResponse:
+        return FileResponse(str(_chat_ui_js), media_type="text/javascript")
+
+    log.info("chat ui served", extra={"ctx": {"dir": str(_chat_ui_dir)}})
+
 # Packaged mode: TRINITY_UI_DIR points at the Next.js static export
-# (frontend `out/`), which this process then serves at "/". That makes
+# (frontend `out/`), which this process then serves under "/app". That makes
 # the shipped application a single Python process -- no Node runtime,
 # no second port, and the UI's same-origin /api base just works. The
 # mount is registered after the router so every API route keeps
@@ -143,5 +168,5 @@ if _ui_dir and Path(_ui_dir).is_dir():
                     return retry
             return response
 
-    app.mount("/", _StaticHtml(directory=_ui_dir, html=True), name="ui")
-    log.info("static ui served", extra={"ctx": {"dir": _ui_dir}})
+    app.mount("/app", _StaticHtml(directory=_ui_dir, html=True), name="ui")
+    log.info("static ui served", extra={"ctx": {"dir": _ui_dir, "path": "/app"}})

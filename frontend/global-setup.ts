@@ -24,7 +24,9 @@ export default async function globalSetup() {
 
   if (exists) {
     try {
-      const response = await fetch('http://127.0.0.1:8011/api/health');
+      const response = await fetch(
+        `${process.env.E2E_API_URL ?? 'http://127.0.0.1:3101/api'}/health`,
+      );
       const health = (await response.json()) as {
         native?: { state?: string; detail?: string };
       };

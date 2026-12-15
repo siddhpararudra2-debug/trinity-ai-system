@@ -15,6 +15,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export TRINITY_API_PORT="${TRINITY_API_PORT:-8000}"
 export TRINITY_UI_DIR="$HERE/web"
+export TRINITY_CHAT_UI_DIR="$HERE/chat"
 export TRINITY_APP_VERSION="${TRINITY_APP_VERSION:-1.0.0}"
 if [ -z "${TRINITY_STORAGE_ROOT:-}" ]; then
     export TRINITY_STORAGE_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/TrinityAI/data"

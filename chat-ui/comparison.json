@@ -1,0 +1,48 @@
+{
+  "desktop-1440x900-chat-stable.png": {
+    "changed_pixels": 0,
+    "total_pixels": 1296000,
+    "changed_percent": 0.0,
+    "diff_bbox": null
+  },
+  "desktop-1440x900-home-stable.png": {
+    "changed_pixels": 0,
+    "total_pixels": 1296000,
+    "changed_percent": 0.0,
+    "diff_bbox": null
+  },
+  "desktop-1440x900-settings-stable.png": {
+    "changed_pixels": 41144,
+    "total_pixels": 1296000,
+    "changed_percent": 3.1747,
+    "diff_bbox": [
+      1092,
+      389,
+      1417,
+      610
+    ]
+  },
+  "mobile-390x844-chat-stable.png": {
+    "changed_pixels": 0,
+    "total_pixels": 329160,
+    "changed_percent": 0.0,
+    "diff_bbox": null
+  },
+  "mobile-390x844-home-stable.png": {
+    "changed_pixels": 0,
+    "total_pixels": 329160,
+    "changed_percent": 0.0,
+    "diff_bbox": null
+  },
+  "mobile-390x844-settings-stable.png": {
+    "changed_pixels": 40648,
+    "total_pixels": 329160,
+    "changed_percent": 12.349,
+    "diff_bbox": [
+      51,
+      389,
+      372,
+      610
+    ]
+  }
+}

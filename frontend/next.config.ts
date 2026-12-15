@@ -7,6 +7,10 @@ import type { NextConfig } from "next";
 // that the FastAPI backend serves directly, removing Node from the
 // shipped bundle entirely.
 const nextConfig: NextConfig = {
+  // The standalone chat UI owns "/", so the engineering workspace lives
+  // under "/app". basePath is inlined at build time; every next/link and
+  // router navigation is prefixed automatically.
+  basePath: "/app",
   ...(process.env.TRINITY_STATIC_EXPORT === "1"
     ? { output: "export" as const }
     : {}),

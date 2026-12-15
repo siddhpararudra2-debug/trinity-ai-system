@@ -1,14 +1,15 @@
 """End-to-end smoke check for a packaged Trinity distribution.
 
 Run against a distribution directory:
-  windows: native/ + api/ + web/  (Trinity.exe daemon included)
-  linux:   api/ + web/            (M16 - no native daemon on this bundle)
+  windows: native/ + api/ + web/ + chat/  (Trinity.exe daemon included)
+  linux:   api/ + web/ + chat/            (M16 - no native daemon)
 
 Starts the bundled trinity-api binary with the layout's environment, then
 asserts, in order:
   1. /api/health answers (the process is genuinely up)
-  2. / serves the static UI
-  3. /chat resolves through the .html retry
+  2. / serves the chat UI and /chatbot.ui.js is readable
+  3. /app/ serves the Next export and every exported page + asset loads
+     through the /app mount
   4. an engine execution answers -- through the bundled native bridge on
      Windows, through the Python math engine on Linux
   5. (linux) a native-only capability refuses with the honest
@@ -29,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -37,8 +39,8 @@ import urllib.request
 from pathlib import Path
 
 REQUIRED_DIRS_BY_PLATFORM = {
-    "windows": ("native", "api", "web"),
-    "linux": ("api", "web"),
+    "windows": ("native", "api", "web", "chat"),
+    "linux": ("api", "web", "chat"),
 }
 
 
@@ -74,6 +76,7 @@ def main() -> int:
     env = os.environ.copy()
     env["TRINITY_API_PORT"] = str(args.port)
     env["TRINITY_UI_DIR"] = str(dist / "web")
+    env["TRINITY_CHAT_UI_DIR"] = str(dist / "chat")
     env["TRINITY_STORAGE_ROOT"] = str(dist.parent / "smoke-data" / dist.name)
     # User data lives NEXT TO nothing the installer owns: keep the
     # package read-only by putting storage in the smoke scratch space
@@ -125,16 +128,47 @@ def main() -> int:
         findings.append("health ok")
 
         code, page = _get(f"{base}/")
-        if code != 200 or "Trinity" not in page:
-            print(f"FAIL: / served {code} ({len(page)} bytes)", file=sys.stderr)
+        if code != 200 or "chatbot.ui.js" not in page:
+            print(f"FAIL: / did not serve the chat UI ({code}, {len(page)} bytes)", file=sys.stderr)
             return 1
-        findings.append("ui served")
+        code, script = _get(f"{base}/chatbot.ui.js")
+        if code != 200 or "API_BASE" not in script:
+            print(f"FAIL: /chatbot.ui.js served {code} ({len(script)} bytes)", file=sys.stderr)
+            return 1
+        findings.append("chat UI served")
 
-        code, _ = _get(f"{base}/chat")
-        if code != 200:
-            print(f"FAIL: /chat resolved to {code}", file=sys.stderr)
+        code, page = _get(f"{base}/app/")
+        if code != 200 or "Trinity" not in page:
+            print(f"FAIL: /app/ served {code} ({len(page)} bytes)", file=sys.stderr)
             return 1
-        findings.append("chat route ok")
+        findings.append("workspace served")
+
+        # Every page the Next export produced, plus every /app asset the
+        # home page references. A stale export that only works at /app/
+        # must not pass as a shipped workspace.
+        web = dist / "web"
+        pages = 0
+        for html in sorted(web.rglob("*.html")):
+            relative = html.relative_to(web).as_posix()
+            if relative in {"404.html", "_not-found.html"}:
+                continue
+            route = "/app/" if relative == "index.html" else "/app/" + relative[: -len(".html")]
+            code, body = _get(base + route)
+            if code != 200 or "Trinity" not in body:
+                print(f"FAIL: {route} served {code} ({len(body)} bytes)", file=sys.stderr)
+                return 1
+            pages += 1
+        assets = {
+            match
+            for match in re.findall(r'(?:src|href)="(/app/[^"#]+)"', page)
+            if not match.endswith(".html")
+        }
+        for asset in sorted(assets):
+            code, _ = _get(base + asset)
+            if code != 200:
+                print(f"FAIL: asset {asset} served {code}", file=sys.stderr)
+                return 1
+        findings.append(f"{pages} workspace pages + {len(assets)} assets ok")
 
         if args.platform == "windows":
             body = json.dumps({
