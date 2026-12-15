@@ -10,30 +10,46 @@ Trinity is an AI-assisted hardware design system for embedded systems developmen
 - **Built** (M20–M33 + Stage 14/15 items landed): design record + cross-checks + verified report, data layer + schema migration, projects/snapshots and BOM flows (CSV, priced CSV, XLSX), reference library, India parts catalog, JWT accounts, billing (plans, GST, signed deduped webhooks), trust pages, per-day plans & limits, single/multi-domain router, eval runner with `--require-native` enforcement, and Stage 14's A1–A7 / B1–B3 work (XLSX BOM, enclosure lid, eval fixtures, CAD audit, RAG retrieval, deterministic router, explain/fix, native audit, workers, sandbox). Stage 15 items 1-2 landed real PCB and firmware Python fallbacks; fix mode and offline embeddings are implemented (see below).
 - **Open**: M34 (business basics — the feedback route and analytics flag exist; error reports, events and the feedback CLI are still pending), M35 (launch check), and production hosting follow-ups — TLS certificate provisioning and the reverse proxy itself (see `GO_LIVE.md` -> Hosting).
 - **Migration plan**: [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md) — repo audit plus a reversible, stage-by-stage plan to move the deterministic core to Rust (with Go services, retained C++ GUI/OpenCV, and Python adapters). Plan only; no Rust or Go code has shipped.
-- **UI**: `/` workspace (command bar + live engine consoles), `/projects` artifacts & jobs (live catalog), `/chat`, `/login`, `/trust` (plus about/contact/services/systems/team). Design records are API-only; there is no dedicated design-record page in the current frontend.
+- **UI**: `/` chat UI (standalone interface in `chat-ui/`), `/app` engineering workspace (command bar + live engine consoles), `/app/projects` artifacts & jobs (live catalog), `/app/chat`, `/app/login`, `/app/trust` (plus about/contact/services/systems/team). Design records are API-only; there is no dedicated design-record page in the current frontend.
 
 ## Getting started
 
 ```powershell
-.\start.ps1      # starts API + frontend, waits for real readiness
+.\start.ps1      # starts the API, waits for real readiness, opens the chat UI
 ```
 
-API only:
+The API is the whole stack: one process serves the chat UI at `/`, the
+Next.js static export at `/app`, and every `/api` route on the same origin
+(default `http://127.0.0.1:8000`). There is no separate web server or web
+port. `run.bat` is the double-clickable wrapper around `start.ps1`, and
+`python desktop.py` opens the same stack in a native window (or the system
+browser when pywebview is not installed).
+
+API only (the UIs need `TRINITY_CHAT_UI_DIR` and `TRINITY_UI_DIR`):
 
 ```powershell
 python -m uvicorn src.main:app --host 127.0.0.1 --port 8000
 ```
 
+Packaging (Windows): `powershell -File packaging/package.ps1` assembles
+`packaging/dist/TrinityAI-<version>-win64/` (native engine, frozen API,
+`chat-ui/`, `web/`, launcher), smoke-tests it, and zips it.
+`packaging/build_installer.ps1` compiles the Inno Setup installer and
+smoke-tests the installed copy; `packaging/verify_release.ps1` verifies a
+built artifact when given `-BundleZip <zip>`, or a published release when
+run without it.
+
 Production serving (details in `GO_LIVE.md` -> Hosting):
 
 - `TRINITY_ENV=production` with explicit `TRINITY_CORS_ORIGINS` — the app refuses wildcard or empty origins in production at startup.
+- `TRINITY_CHAT_UI_DIR` (chat UI at `/`) and `TRINITY_UI_DIR` (Next export at `/app`) point the API at the two UI directories; the launchers set both.
 - Worker count via `TRINITY_WEB_CONCURRENCY` (uvicorn `--workers`; SQLite runs in WAL mode and records/artifacts are DB-backed, so workers share state).
 - TLS terminates at the reverse proxy on the same host (`--proxy-headers --forwarded-allow-ips 127.0.0.1` is pre-wired).
 
 ## Running tests
 
 ```powershell
-pytest tests/             # 825 passed, 42 skipped in this environment (see note)
+pytest tests/             # 990 passed, 26 skipped in this environment (see note)
 python tools/eval/run.py  # 25 PASS / 0 FAIL / 13 SKIP of 38 (with the STEP kernel)
 pytest tests/test_native_gerber.py -q  # real native Gerber export + pcb-tools + renders
 ```

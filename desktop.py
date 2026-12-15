@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 """Trinity desktop shell.
 
-Starts the API and the frontend, waits until both genuinely answer, then
-opens a native window pointed at the app. Closing the window shuts both
-processes down.
+Starts the API and waits until it genuinely answers, then opens a native
+window pointed at the chat UI at "/". The API also serves the Next.js
+static export under "/app", so one process is the whole stack: no Node
+runtime at launch, no second port, and no second copy of the UI.
 
-This is deliberately the thin option. The work is starting two processes and
-showing a URL, so the shell does exactly that and nothing more -- there is
-no bundler, no packaging pipeline and no second copy of the UI. Electron or
-Tauri would buy a more native feel for a large increase in build surface,
-and Electron alone would add a full Node runtime to ship.
+The shell sets TRINITY_CHAT_UI_DIR to this checkout's chat-ui/ and
+TRINITY_UI_DIR to frontend/out. When that export is missing it builds it
+once with npm (TRINITY_STATIC_EXPORT=1, basePath /app).
 
 pywebview is optional. Without it the shell still starts the stack and falls
 back to the system browser, so this is never a hard dependency:
@@ -19,7 +18,7 @@ back to the system browser, so this is never a hard dependency:
 Usage:
     python desktop.py
     python desktop.py --no-window            # start the stack, open nothing
-    python desktop.py --api-port 8100 --web-port 3100
+    python desktop.py --api-port 8100
 """
 
 from __future__ import annotations
@@ -37,6 +36,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 FRONTEND = ROOT / "frontend"
+CHAT_UI = ROOT / "chat-ui"
 QT_HINT = "TRINITY_QT_BIN"
 
 
@@ -113,6 +113,26 @@ def wait_healthy(url: str, proc: subprocess.Popen, seconds: int, label: str) -> 
     return False
 
 
+def build_export() -> bool:
+    """Build frontend/out once so /app is real, not an empty mount."""
+    if (FRONTEND / "out" / "index.html").is_file():
+        return True
+    npm = "npm.cmd" if os.name == "nt" else "npm"
+    step("building frontend export (first run only, takes a minute)")
+    env = os.environ.copy()
+    env["TRINITY_STATIC_EXPORT"] = "1"
+    env["NEXT_PUBLIC_TRINITY_API_URL"] = "/api"
+    try:
+        completed = subprocess.run([npm, "run", "build"], cwd=str(FRONTEND), env=env)
+    except FileNotFoundError:
+        warn("npm is not on PATH; cannot build the /app workspace")
+        return False
+    if completed.returncode != 0:
+        warn("frontend export build failed; run 'npm run build' in frontend/ to see why")
+        return False
+    return (FRONTEND / "out" / "index.html").is_file()
+
+
 def spawn(cmd: list[str], cwd: Path, log: Path) -> subprocess.Popen:
     handle = log.open("w", encoding="utf-8", errors="replace")
     return subprocess.Popen(
@@ -121,7 +141,7 @@ def spawn(cmd: list[str], cwd: Path, log: Path) -> subprocess.Popen:
         stdout=handle,
         stderr=subprocess.STDOUT,
         # A process group so we can take the whole tree down at once;
-        # `next start` and uvicorn both spawn children.
+        # uvicorn may spawn children.
         creationflags=subprocess.CREATE_NEW_PROCESS_GROUP
         if os.name == "nt"
         else 0,
@@ -153,7 +173,6 @@ def terminate(proc: subprocess.Popen | None, label: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run Trinity in a desktop window.")
     parser.add_argument("--api-port", type=int, default=8000)
-    parser.add_argument("--web-port", type=int, default=3000)
     parser.add_argument("--no-window", action="store_true", help="do not open a window")
     parser.add_argument(
         "--window-timeout",
@@ -165,11 +184,18 @@ def main() -> int:
     args = parser.parse_args()
 
     api_url = f"http://127.0.0.1:{args.api_port}"
-    web_url = f"http://127.0.0.1:{args.web_port}"
+    chat_url = f"{api_url}/"
     run_dir = ROOT / ".run"
     run_dir.mkdir(exist_ok=True)
 
     step("Trinity desktop")
+
+    if not (CHAT_UI / "chatbot.ui.html").is_file():
+        warn(f"chat ui missing at {CHAT_UI}")
+        return 1
+    if not build_export():
+        warn("the /app workspace export is missing; cannot start the full stack")
+        return 1
 
     native = find_native()
     if native:
@@ -191,29 +217,14 @@ def main() -> int:
         ok("the six bridged consoles will report the backend unavailable")
 
     os.environ["TRINITY_STORAGE_ROOT"] = str(ROOT / "data")
-    # Inlined at build time, so it must be set before `next build`.
-    os.environ["NEXT_PUBLIC_TRINITY_API_URL"] = f"{api_url}/api"
-    ok(f"api target: {api_url}/api")
+    os.environ["TRINITY_CHAT_UI_DIR"] = str(CHAT_UI)
+    os.environ["TRINITY_UI_DIR"] = str(FRONTEND / "out")
+    os.environ["NEXT_PUBLIC_TRINITY_API_URL"] = "/api"
+    ok(f"chat ui: {CHAT_UI}")
+    ok(f"workspace: {FRONTEND / 'out'} (mounted at /app)")
 
     api: subprocess.Popen | None = None
-    web: subprocess.Popen | None = None
     try:
-        step("starting frontend")
-        built = (FRONTEND / ".next" / "BUILD_ID").exists()
-        if not built and not (FRONTEND / "node_modules").exists():
-            warn("frontend has no node_modules; run 'npm ci' in frontend/ first")
-        # On Windows npm is a .cmd batch shim, which CreateProcess cannot
-        # execute directly -- resolving the real name avoids needing
-        # shell=True, which would detach the process group we rely on for
-        # clean shutdown.
-        npm = "npm.cmd" if os.name == "nt" else "npm"
-        web_cmd = (
-            [npm, "run", "dev", "--", "-p", str(args.web_port)]
-            if os.getenv("TRINITY_DESKTOP_DEV")
-            else [npm, "run", "start", "--", "-p", str(args.web_port)]
-        )
-        web = spawn(web_cmd, FRONTEND, run_dir / "web.log")
-
         step("starting api")
         api = spawn(
             [sys.executable, "-m", "uvicorn", "src.main:app",
@@ -222,16 +233,20 @@ def main() -> int:
             run_dir / "api.log",
         )
 
-        step("waiting for both to answer")
+        step("waiting for the API to answer")
         api_ok = wait_healthy(f"{api_url}/api/health", api, 90, "api")
-        web_ok = wait_healthy(f"{web_url}/app", web, 120, "frontend")
-        if not (api_ok and web_ok):
-            warn("the stack did not come up; see .run/api.log and .run/web.log")
+        if not api_ok:
+            warn("the stack did not come up; see .run/api.log")
+            return 1
+        chat_ok = wait_healthy(chat_url, api, 15, "chat ui")
+        workspace_ok = wait_healthy(f"{api_url}/app/projects", api, 15, "workspace")
+        if not (chat_ok and workspace_ok):
+            warn("the API is up but did not serve both UIs; see .run/api.log")
             return 1
 
-        ok(f"api      {api_url}  (health ok)")
-        ok(f"frontend {web_url}/app  (200 ok)")
-        ok(f"logs     {run_dir}")
+        ok(f"chat      {chat_url}  (200 ok)")
+        ok(f"workspace {api_url}/app/projects  (200 ok)")
+        ok(f"logs      {run_dir}")
 
         # /api/health only proves the process is up. Every engine here is
         # native, so a dead bridge means a window full of failure messages.
@@ -256,8 +271,8 @@ def main() -> int:
                 warn(f"engine:  native bridge probe failed -- {exc}")
 
         if args.no_window:
-            step("running. Press Ctrl+C to stop both.")
-            while api.poll() is None and web.poll() is None:
+            step("running. Press Ctrl+C to stop the API.")
+            while api.poll() is None:
                 time.sleep(0.5)
             return 0
 
@@ -267,18 +282,18 @@ def main() -> int:
         except ImportError:
             warn("pywebview is not installed; opening the system browser instead")
             ok("pip install -r requirements-desktop.txt for a native window")
-            webbrowser.open(f"{web_url}/app")
-            while api.poll() is None and web.poll() is None:
+            webbrowser.open(chat_url)
+            while api.poll() is None:
                 time.sleep(0.5)
             return 0
 
-        webview.create_window("Trinity AI", f"{web_url}/app", width=1440, height=900)
+        webview.create_window("Trinity AI", chat_url, width=1440, height=900)
 
         if args.window_timeout > 0:
             # webview.start() blocks until every window closes, so the
             # timeout has to fire a close on another thread. Without this
-            # flag, "closing the window shuts both processes down" is a
-            # claim only a human can verify.
+            # flag, "closing the window shuts the API down" is a claim
+            # only a human can verify.
             def _auto_close() -> None:
                 time.sleep(args.window_timeout)
                 try:
@@ -294,7 +309,6 @@ def main() -> int:
         return 0
     finally:
         step("shutting down")
-        terminate(web, "frontend")
         terminate(api, "api")
 
 

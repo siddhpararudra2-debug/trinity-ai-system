@@ -1,6 +1,11 @@
-# Assembles the portable Trinity distribution (native + api + web) and
-# smoke-tests it end to end, then zips it as the release artifact.
+# Assembles the portable Trinity distribution (native + api + chat-ui + web)
+# and smoke-tests it end to end, then zips it as the release artifact.
 # Every step either really happens or the script fails: no half shelves.
+#
+# Layout contract: the bundled API is the only process. It serves the
+# standalone chat UI at "/" and the Next static export at "/app"; both
+# directories ship beside api/ and the launcher points TRINITY_CHAT_UI_DIR
+# and TRINITY_UI_DIR at them. No Node runtime and no second port.
 #
 # Usage: powershell -File packaging/package.ps1 [-NativeExe <path>] [-Version <v>]
 param(
@@ -120,33 +125,40 @@ Copy-Item (Join-Path $PSScriptRoot "dist/trinity-api/*") (Join-Path $stage "api"
 # compares this against the release manifest.
 Set-Content -Path (Join-Path $stage "api/_internal/config/app_version.txt") -Value $Version -Encoding Ascii
 
-# 3. UI: the Next.js static export (build it when missing/asked fresh).
+# 3. UI: always build a fresh Next.js static export. Reusing an old out/
+# would ship a workspace whose basePath or assets do not match this build.
 Write-Host "==> web"
-$exported = Join-Path $root "frontend/out/index.html"
-if (-not (Test-Path $exported)) {
-    Write-Host "    no out/ export: building (TRINITY_STATIC_EXPORT=1)"
-    Push-Location (Join-Path $root "frontend")
-    try {
-        $env:TRINITY_STATIC_EXPORT = "1"
-        $env:NEXT_PUBLIC_TRINITY_API_URL = "/api"
-        & npm.cmd run build 2>&1 | Select-Object -Last 4 | ForEach-Object { Write-Host ("    {0}" -f $_) }
-        if ($LASTEXITCODE -ne 0) { throw "npm run build failed" }
-    } finally {
-        $env:TRINITY_STATIC_EXPORT = $null
-        $env:NEXT_PUBLIC_TRINITY_API_URL = $null
-        Pop-Location
-    }
+Write-Host "    building static export (TRINITY_STATIC_EXPORT=1)"
+Push-Location (Join-Path $root "frontend")
+try {
+    $env:TRINITY_STATIC_EXPORT = "1"
+    $env:NEXT_PUBLIC_TRINITY_API_URL = "/api"
+    & npm.cmd run build 2>&1 | Select-Object -Last 4 | ForEach-Object { Write-Host ("    {0}" -f $_) }
+    if ($LASTEXITCODE -ne 0) { throw "npm run build failed" }
+} finally {
+    $env:TRINITY_STATIC_EXPORT = $null
+    $env:NEXT_PUBLIC_TRINITY_API_URL = $null
+    Pop-Location
+}
+if (-not (Test-Path (Join-Path $root "frontend/out/index.html"))) {
+    throw "static export produced no frontend/out/index.html"
 }
 New-Item -ItemType Directory -Force -Path (Join-Path $stage "web") | Out-Null
 Copy-Item (Join-Path $root "frontend/out/*") (Join-Path $stage "web") -Recurse -Force
-# The standalone chat UI is the front door at "/", so it ships beside the
-# Next export instead of inside it. Only the two servable files are copied.
-New-Item -ItemType Directory -Force -Path (Join-Path $stage "chat") | Out-Null
-Copy-Item (Join-Path $root "chat-ui/chatbot.ui.html") (Join-Path $stage "chat") -Force
-Copy-Item (Join-Path $root "chat-ui/chatbot.ui.js") (Join-Path $stage "chat") -Force
+# The standalone chat UI is the front door at "/", so it ships as chat-ui/
+# beside the Next export instead of inside it. Only the two servable files
+# are copied; TypeScript sources, docs and screenshots stay out.
+New-Item -ItemType Directory -Force -Path (Join-Path $stage "chat-ui") | Out-Null
+Copy-Item (Join-Path $root "chat-ui/chatbot.ui.html") (Join-Path $stage "chat-ui") -Force
+Copy-Item (Join-Path $root "chat-ui/chatbot.ui.js") (Join-Path $stage "chat-ui") -Force
+foreach ($required in @("chat-ui/chatbot.ui.html", "chat-ui/chatbot.ui.js", "web/index.html")) {
+    if (-not (Test-Path (Join-Path $stage $required))) {
+        throw "distribution is missing $required"
+    }
+}
 
 # 4. Launcher: set the bundle environment, then start the single API
-# process that serves the UI and the native bridge.
+# process that serves both UIs and the native bridge.
 Write-Host "==> launcher"
 $bat = @'
 @echo off
@@ -154,7 +166,7 @@ setlocal
 set HERE=%~dp0
 if "%TRINITY_API_PORT%"=="" set TRINITY_API_PORT=8000
 set TRINITY_UI_DIR=%HERE%web
-set TRINITY_CHAT_UI_DIR=%HERE%chat
+set TRINITY_CHAT_UI_DIR=%HERE%chat-ui
 set TRINITY_NATIVE_EXEC=%HERE%native\Trinity.exe
 set TRINITY_QT_BIN=%HERE%native
 set TRINITY_APP_VERSION=%%VERSION%%

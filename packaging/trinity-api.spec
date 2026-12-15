@@ -33,12 +33,20 @@ import os
 # holding this spec, so its parent is the repo root on both platforms.
 REPO_ROOT = os.path.dirname(SPECPATH)
 
+# Chat UI: the standalone interface from chat-ui/ is the front door at "/".
+# The portable bundle also carries chat-ui/ at its root, but embedding the
+# two servable files keeps a directly-started frozen api/trinity-api.exe
+# working without the launcher's environment.
+# Packaged mode: the Next.js static export lives in web/ and is served at
+# "/app" when TRINITY_UI_DIR (or the frozen default) points at it.
 a = Analysis(
     ["trinity_api.py"],
     pathex=[REPO_ROOT],
     binaries=[],
     datas=[
         (os.path.join("..", "config"), "config"),
+        (os.path.join("..", "chat-ui", "chatbot.ui.html"), "chat-ui"),
+        (os.path.join("..", "chat-ui", "chatbot.ui.js"), "chat-ui"),
         # M18.4: the research fallback's repo-docs corpus ships with the
         # bundle (a few hundred KB); without these the Linux search op
         # would have an empty default corpus.

@@ -4,6 +4,10 @@
 ; dist/TrinityAI-<ver>-win64/. The same layout ships as the portable zip,
 ; so installer and zip are byte-identical in contents by construction.
 ;
+; Layout contract: api/ is the only process. It serves the chat UI from
+; chat-ui/ at "/" and the Next static export from web/ at "/app"; the
+; bundled launcher (Trinity.bat) sets both directories and opens "/".
+;
 ; Installs per-user to %LOCALAPPDATA%\Programs\TrinityAI (no admin),
 ; Start Menu shortcut "Trinity AI" that runs the bundled launcher.
 

@@ -2,7 +2,7 @@
 # M16 — Linux portable bundle builder.
 #
 # Product decision recorded here: the Linux bundle is api/ + web/ +
-# trinity.sh. The native Trinity.exe daemon is Windows-only (WinHTTP,
+# chat-ui/ + trinity.sh. The native Trinity.exe daemon is Windows-only (WinHTTP,
 # Qt6, MSVC toolchain), so this bundle deliberately ships WITHOUT it —
 # and the registry honestly keeps those six engines on their scaffold
 # refusals. The Python engines (math, cad with the OpenCascade kernel
@@ -68,11 +68,11 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 mv packaging/dist/trinity-api "$OUT/api"
 cp -r frontend/out "$OUT/web"
-mkdir -p "$OUT/chat"
-cp chat-ui/chatbot.ui.html chat-ui/chatbot.ui.js "$OUT/chat/"
+mkdir -p "$OUT/chat-ui"
+cp chat-ui/chatbot.ui.html chat-ui/chatbot.ui.js "$OUT/chat-ui/"
 cp packaging/trinity.sh "$OUT/trinity.sh"
 chmod +x "$OUT/api/trinity-api" "$OUT/trinity.sh"
-printf 'bundler: api/ (Python engines + OpenCascade kernel) + web/ (static UI)\n' \
+printf 'bundler: api/ (Python engines + OpenCascade kernel) + web/ (Next export at /app) + chat-ui/ (chat at /)\n' \
     > "$OUT/LAYOUT.txt"
 printf 'native engines: unavailable by design on this platform bundle -- the\n' \
     'registry keeps them on honest scaffold refusals (capability_unavailable).\n' \

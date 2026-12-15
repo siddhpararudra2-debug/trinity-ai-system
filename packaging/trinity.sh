@@ -15,7 +15,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export TRINITY_API_PORT="${TRINITY_API_PORT:-8000}"
 export TRINITY_UI_DIR="$HERE/web"
-export TRINITY_CHAT_UI_DIR="$HERE/chat"
+export TRINITY_CHAT_UI_DIR="$HERE/chat-ui"
 export TRINITY_APP_VERSION="${TRINITY_APP_VERSION:-1.0.0}"
 if [ -z "${TRINITY_STORAGE_ROOT:-}" ]; then
     export TRINITY_STORAGE_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/TrinityAI/data"
@@ -23,6 +23,7 @@ fi
 mkdir -p "$TRINITY_STORAGE_ROOT"
 
 echo "Starting Trinity AI (api port $TRINITY_API_PORT, data: $TRINITY_STORAGE_ROOT)..."
+echo "Chat UI: http://127.0.0.1:$TRINITY_API_PORT/  Workspace: http://127.0.0.1:$TRINITY_API_PORT/app"
 (cd "$HERE/api" && exec ./trinity-api) &
 sleep 4
 echo "Trinity AI is up: http://127.0.0.1:$TRINITY_API_PORT/"

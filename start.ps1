@@ -1,13 +1,20 @@
 <#
 .SYNOPSIS
-    Starts Trinity: the Python API and the Next.js frontend, waits until both
-    actually answer, opens a browser, and shuts both down cleanly.
+    Starts Trinity: one Python API process that serves the chat UI at "/" and
+    the Next.js static export under "/app", waits until both genuinely
+    answer, opens the chat UI, and shuts the API down cleanly.
 
 .DESCRIPTION
-    Nothing here fakes readiness. The API is polled on /api/health and the
-    frontend on /, and the browser only opens once both have returned 200.
-    If a process dies during startup its log is printed rather than the
-    script waiting out the timeout on a port nothing is listening on.
+    Nothing here fakes readiness. The API is polled on /api/health, the chat
+    UI on /, and the workspace on /app/projects; the browser only opens once
+    all three return 200. If the process dies during startup its log is
+    printed rather than the script waiting out the timeout on a port
+    nothing is listening on.
+
+    The Next export is built once (when frontend/out/index.html is missing)
+    with TRINITY_STATIC_EXPORT=1. There is no separate Next server and no
+    web port: the API is the only process, and its same-origin /api routes
+    back both UIs.
 
     The native engine is optional. If Trinity.exe is found the six bridged
     consoles work; if it is not, the app still starts and those consoles say
@@ -16,36 +23,28 @@
     reports its capability as missing instead of loading images.
 
 .PARAMETER ApiPort
-    Port for the Python API. Default 8000.
+    Port for the Python API and both UIs. Default 8000.
 
 .PARAMETER ApiHost
     Bind address for the Python API. Default 127.0.0.1 (loopback; put a
     TLS-terminating reverse proxy in front for production). Readiness is
     always polled on 127.0.0.1 regardless of the bind address.
 
-.PARAMETER WebPort
-    Port for the Next.js server. Default 3000.
-
-.PARAMETER Dev
-    Run the frontend in dev mode with hot reload instead of a production build.
-
 .PARAMETER NoBuild
-    Skip the production build even if one is missing. Faster when you have
-    already built and nothing changed.
+    Skip the static export build even if frontend/out is missing. The launch
+    then fails honestly rather than starting with a broken /app.
 
 .PARAMETER NoBrowser
     Do not open a browser.
 
 .EXAMPLE
     .\start.ps1
-    .\start.ps1 -Dev
+    .\start.ps1 -ApiPort 8100 -NoBrowser
 #>
 [CmdletBinding()]
 param(
     [string]$ApiHost = '127.0.0.1',
     [int]$ApiPort = 8000,
-    [int]$WebPort = 3000,
-    [switch]$Dev,
     [switch]$NoBuild,
     [switch]$NoBrowser
 )
@@ -54,7 +53,10 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $runDir = Join-Path $root '.run'
 $apiUrl = "http://127.0.0.1:$ApiPort"
-$webUrl = "http://127.0.0.1:$WebPort"
+$chatUrl = "$apiUrl/"
+$frontend = Join-Path $root 'frontend'
+$export = Join-Path $frontend 'out'
+$chatUi = Join-Path $root 'chat-ui'
 
 # Worker processes for uvicorn. Dev keeps 1; production sets 2+ via
 # TRINITY_WEB_CONCURRENCY (records and artifacts live in SQLite with
@@ -70,8 +72,8 @@ function Write-Warn($msg) { Write-Host "    $msg" -ForegroundColor Yellow }
 
 function Stop-Child($proc, $label) {
     if (-not $proc -or $proc.HasExited) { return }
-    # The whole tree: `next start` and uvicorn both spawn children, and
-    # killing only the parent leaves the port held.
+    # The whole tree: uvicorn can spawn children, and killing only the
+    # parent leaves the port held.
     & taskkill /PID $proc.Id /T /F 2>&1 | Out-Null
     Write-Ok "stopped $label"
 }
@@ -84,7 +86,7 @@ function Wait-Http($url, $label, $proc, $timeoutSec) {
             $r = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 3 -ErrorAction Stop
             if ($r.StatusCode -eq 200) { return $true }
         } catch {
-            # Not up yet, or still compiling. Keep waiting.
+            # Not up yet, or still starting. Keep waiting.
         }
         Start-Sleep -Milliseconds 400
     }
@@ -126,19 +128,30 @@ Write-Step "Trinity"
 
 New-Item -ItemType Directory -Force -Path $runDir | Out-Null
 $apiLog = Join-Path $runDir 'api.log'
-$webLog = Join-Path $runDir 'web.log'
-Remove-Item $apiLog, $webLog -ErrorAction SilentlyContinue
+Remove-Item $apiLog, (Join-Path $runDir 'api.err.log') -ErrorAction SilentlyContinue
 
 # --- prerequisites
-foreach ($cmd in @('python', 'node')) {
-    if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) {
-        Write-Bad "'$cmd' is not on PATH. Install it and run this again."
-        exit 1
-    }
-}
-if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
-    Write-Bad "'npm' is not on PATH. Install Node.js and run this again."
+if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+    Write-Bad "'python' is not on PATH. Install it and run this again."
     exit 1
+}
+if (-not (Test-Path (Join-Path $chatUi 'chatbot.ui.html'))) {
+    Write-Bad "chat ui missing at $chatUi"
+    exit 1
+}
+
+$needBuild = -not (Test-Path (Join-Path $export 'index.html'))
+if ($needBuild -and $NoBuild) {
+    Write-Bad "frontend/out is missing and -NoBuild was given; cannot serve /app"
+    exit 1
+}
+if ($needBuild) {
+    foreach ($cmd in @('node', 'npm')) {
+        if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) {
+            Write-Bad "'$cmd' is not on PATH and the /app export must be built."
+            exit 1
+        }
+    }
 }
 
 # --- native engine, if one was built
@@ -169,55 +182,51 @@ if ($native) {
     Write-Ok 'the six bridged consoles will report the backend unavailable'
 }
 
-# NEXT_PUBLIC_TRINITY_API_URL is inlined at build time, so it has to be set
-# before `npm run build` runs, not just before the server starts.
-$env:NEXT_PUBLIC_TRINITY_API_URL = "$apiUrl/api"
+# --- one API process serves both UIs
+$env:TRINITY_CHAT_UI_DIR = $chatUi
+$env:TRINITY_UI_DIR = $export
 $env:TRINITY_STORAGE_ROOT = Join-Path $root 'data'
-Write-Ok "api target: $apiUrl/api"
+Write-Ok "chat ui:   $chatUi  (mounted at /)"
+Write-Ok "workspace: $export  (mounted at /app)"
 
-# --- free the ports first, or uvicorn fails with an opaque "address in use"
-foreach ($port in @($ApiPort, $WebPort)) {
-    $busy = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue
-    if ($busy) {
-        Write-Warn "port $port is already in use; stopping whatever holds it"
-        $busy | Select-Object -ExpandProperty OwningProcess -Unique |
-            ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
-        Start-Sleep -Seconds 2
-    }
-}
-
-# --- frontend
-$frontend = Join-Path $root 'frontend'
-if (-not (Test-Path (Join-Path $frontend 'node_modules'))) {
-    Write-Step 'installing frontend dependencies (first run only)'
-    Push-Location $frontend
-    try { & npm ci 2>&1 | Out-Null } finally { Pop-Location }
-}
-
-if ($Dev) {
-    Write-Step 'starting frontend (dev)'
-    $web = Start-Process -FilePath 'npm.cmd' `
-        -ArgumentList @('run', 'dev', '--', '-p', "$WebPort") `
-        -WorkingDirectory $frontend -PassThru -NoNewWindow `
-        -RedirectStandardOutput $webLog -RedirectStandardError (Join-Path $runDir 'web.err.log')
-} else {
-    $built = Test-Path (Join-Path $frontend '.next\BUILD_ID')
-    if ((-not $built) -and (-not $NoBuild)) {
-        Write-Step 'building frontend (first run only, takes a minute)'
+if ($needBuild) {
+    Write-Step 'building frontend export (first run only, takes a minute)'
+    if (-not (Test-Path (Join-Path $frontend 'node_modules'))) {
+        Write-Step 'installing frontend dependencies (first run only)'
         Push-Location $frontend
-        try {
-            & npm run build 2>&1 | Out-Null
-            if ($LASTEXITCODE -ne 0) {
-                Write-Bad 'frontend build failed; run `npm run build` in frontend/ to see why'
-                exit 1
-            }
-        } finally { Pop-Location }
+        try { & npm.cmd ci 2>&1 | Out-Null } finally { Pop-Location }
+        if ($LASTEXITCODE -ne 0) {
+            Write-Bad 'npm ci failed; cannot build the /app export'
+            exit 1
+        }
     }
-    Write-Step 'starting frontend'
-    $web = Start-Process -FilePath 'npm.cmd' `
-        -ArgumentList @('run', 'start', '--', '-p', "$WebPort") `
-        -WorkingDirectory $frontend -PassThru -NoNewWindow `
-        -RedirectStandardOutput $webLog -RedirectStandardError (Join-Path $runDir 'web.err.log')
+    Push-Location $frontend
+    try {
+        $env:TRINITY_STATIC_EXPORT = '1'
+        $env:NEXT_PUBLIC_TRINITY_API_URL = '/api'
+        & npm.cmd run build 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Bad 'frontend build failed; run `npm run build` in frontend/ to see why'
+            exit 1
+        }
+    } finally {
+        $env:TRINITY_STATIC_EXPORT = $null
+        $env:NEXT_PUBLIC_TRINITY_API_URL = $null
+        Pop-Location
+    }
+    if (-not (Test-Path (Join-Path $export 'index.html'))) {
+        Write-Bad 'frontend build produced no frontend/out/index.html'
+        exit 1
+    }
+}
+
+# --- free the API port first, or uvicorn fails with an opaque "address in use"
+$busy = Get-NetTCPConnection -LocalPort $ApiPort -State Listen -ErrorAction SilentlyContinue
+if ($busy) {
+    Write-Warn "port $ApiPort is already in use; stopping whatever holds it"
+    $busy | Select-Object -ExpandProperty OwningProcess -Unique |
+        ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 2
 }
 
 # --- api
@@ -229,29 +238,34 @@ $api = Start-Process -FilePath 'python' `
     -WorkingDirectory $root -PassThru -NoNewWindow `
     -RedirectStandardOutput $apiLog -RedirectStandardError (Join-Path $runDir 'api.err.log')
 
-# --- readiness
-Write-Step 'waiting for both to answer'
+# --- readiness: the API, the chat UI, and a real workspace page
+Write-Step 'waiting for the API and both UIs to answer'
 $apiUp = Wait-Http "$apiUrl/api/health" 'api' $api 90
-$webUp = Wait-Http "$webUrl/app" 'web' $web 120
+$chatUp = Wait-Http $chatUrl 'chat' $api 30
+$workspaceUp = Wait-Http "$apiUrl/app/projects" 'workspace' $api 30
 
 if (-not $apiUp) {
     Write-Bad "api never became healthy at $apiUrl/api/health"
     Show-Tail (Join-Path $runDir 'api.err.log') 25
-    Stop-Child $web 'frontend'
     Stop-Child $api 'api'
     exit 1
 }
-if (-not $webUp) {
-    Write-Bad "frontend never answered at $webUrl/app"
-    Show-Tail (Join-Path $runDir 'web.err.log') 25
-    Stop-Child $web 'frontend'
+if (-not $chatUp) {
+    Write-Bad "chat UI never answered at $chatUrl"
+    Show-Tail (Join-Path $runDir 'api.err.log') 25
+    Stop-Child $api 'api'
+    exit 1
+}
+if (-not $workspaceUp) {
+    Write-Bad "workspace never answered at $apiUrl/app/projects"
+    Show-Tail (Join-Path $runDir 'api.err.log') 25
     Stop-Child $api 'api'
     exit 1
 }
 
-Write-Ok "api      $apiUrl  (health ok)"
-Write-Ok "frontend $webUrl/app  (200 ok)"
-Write-Ok "logs     $runDir"
+Write-Ok "chat      $chatUrl  (200 ok)"
+Write-Ok "workspace $apiUrl/app/projects  (200 ok)"
+Write-Ok "logs      $runDir"
 
 # A 200 from /api/health says the process is up, not that any engine works.
 # Every engine is native, so if the bridge is unreachable the app is a dead
@@ -284,30 +298,22 @@ if ($native) {
 }
 
 if (-not $NoBrowser) {
-    Start-Process "$webUrl/app" | Out-Null
-    Write-Ok "opened $webUrl/app"
+    Start-Process $chatUrl | Out-Null
+    Write-Ok "opened $chatUrl"
 }
 
-Write-Step 'running. Ctrl+C to stop both.'
+Write-Step 'running. Ctrl+C to stop the API.'
 Write-Ok 'this window must stay open'
 
 try {
-    while (-not $api.HasExited -and -not $web.HasExited) {
+    while (-not $api.HasExited) {
         Start-Sleep -Milliseconds 500
     }
-    # Something died on its own. Say which, rather than exiting silently.
-    if ($api.HasExited) {
-        Write-Bad "api exited with code $($api.ExitCode)"
-        Show-Tail (Join-Path $runDir 'api.err.log') 25
-    }
-    if ($web.HasExited) {
-        Write-Bad "frontend exited with code $($web.ExitCode)"
-        Show-Tail (Join-Path $runDir 'web.err.log') 25
-    }
+    Write-Bad "api exited with code $($api.ExitCode)"
+    Show-Tail (Join-Path $runDir 'api.err.log') 25
 }
 finally {
     Write-Step 'shutting down'
-    Stop-Child $web 'frontend'
     Stop-Child $api 'api'
     Write-Ok 'stopped'
 }

@@ -1,15 +1,15 @@
 """End-to-end smoke check for a packaged Trinity distribution.
 
 Run against a distribution directory:
-  windows: native/ + api/ + web/ + chat/  (Trinity.exe daemon included)
-  linux:   api/ + web/ + chat/            (M16 - no native daemon)
+  windows: native/ + api/ + web/ + chat-ui/  (Trinity.exe daemon included)
+  linux:   api/ + web/ + chat-ui/            (M16 - no native daemon)
 
 Starts the bundled trinity-api binary with the layout's environment, then
 asserts, in order:
   1. /api/health answers (the process is genuinely up)
   2. / serves the chat UI and /chatbot.ui.js is readable
-  3. /app/ serves the Next export and every exported page + asset loads
-     through the /app mount
+  3. /app/ serves the Next export, /app/projects works, and every exported
+     page + asset loads through the /app mount
   4. an engine execution answers -- through the bundled native bridge on
      Windows, through the Python math engine on Linux
   5. (linux) a native-only capability refuses with the honest
@@ -39,8 +39,8 @@ import urllib.request
 from pathlib import Path
 
 REQUIRED_DIRS_BY_PLATFORM = {
-    "windows": ("native", "api", "web", "chat"),
-    "linux": ("api", "web", "chat"),
+    "windows": ("native", "api", "web", "chat-ui"),
+    "linux": ("api", "web", "chat-ui"),
 }
 
 
@@ -72,11 +72,39 @@ def main() -> int:
     if not api_bin.is_file():
         print(f"FAIL: {api_bin} not found", file=sys.stderr)
         return 1
+    for name in ("chatbot.ui.html", "chatbot.ui.js"):
+        if not (dist / "chat-ui" / name).is_file():
+            print(f"FAIL: chat-ui/{name} not found", file=sys.stderr)
+            return 1
+    if args.platform == "windows":
+        launcher = dist / "Trinity.bat"
+        if not launcher.is_file():
+            print("FAIL: Trinity.bat launcher not found", file=sys.stderr)
+            return 1
+        text = launcher.read_text(encoding="utf-8", errors="replace")
+        if "TRINITY_CHAT_UI_DIR=%HERE%chat-ui" not in text:
+            print("FAIL: launcher does not point at chat-ui/", file=sys.stderr)
+            return 1
+        if "http://127.0.0.1:%TRINITY_API_PORT%/" not in text:
+            print("FAIL: launcher does not open the chat UI at /", file=sys.stderr)
+            return 1
+    else:
+        launcher = dist / "trinity.sh"
+        if not launcher.is_file():
+            print("FAIL: trinity.sh launcher not found", file=sys.stderr)
+            return 1
+        text = launcher.read_text(encoding="utf-8", errors="replace")
+        if 'TRINITY_CHAT_UI_DIR="$HERE/chat-ui"' not in text:
+            print("FAIL: launcher does not point at chat-ui/", file=sys.stderr)
+            return 1
+        if "http://127.0.0.1:$TRINITY_API_PORT/" not in text:
+            print("FAIL: launcher does not report the chat UI at /", file=sys.stderr)
+            return 1
 
     env = os.environ.copy()
     env["TRINITY_API_PORT"] = str(args.port)
     env["TRINITY_UI_DIR"] = str(dist / "web")
-    env["TRINITY_CHAT_UI_DIR"] = str(dist / "chat")
+    env["TRINITY_CHAT_UI_DIR"] = str(dist / "chat-ui")
     env["TRINITY_STORAGE_ROOT"] = str(dist.parent / "smoke-data" / dist.name)
     # User data lives NEXT TO nothing the installer owns: keep the
     # package read-only by putting storage in the smoke scratch space
@@ -140,6 +168,10 @@ def main() -> int:
         code, page = _get(f"{base}/app/")
         if code != 200 or "Trinity" not in page:
             print(f"FAIL: /app/ served {code} ({len(page)} bytes)", file=sys.stderr)
+            return 1
+        code, page = _get(f"{base}/app/projects")
+        if code != 200 or "Trinity" not in page:
+            print(f"FAIL: /app/projects served {code} ({len(page)} bytes)", file=sys.stderr)
             return 1
         findings.append("workspace served")
 
