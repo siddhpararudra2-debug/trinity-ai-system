@@ -826,4 +826,33 @@
     nameSetting.value = name;
     renderHistory();
     renderAttachmentQueue();
+    const backendStatus = document.getElementById('backend-status');
+    const refreshBackendStatus = async () => {
+        if (!backendStatus)
+            return;
+        try {
+            const response = await fetch(apiUrl('/health'), { cache: 'no-store' });
+            const health = response.ok ? await readBody(response) : null;
+            const native = health && typeof health.native === 'object' && health.native !== null
+                ? health.native
+                : {};
+            if (health && health.status === 'ok') {
+                backendStatus.dataset.state = 'online';
+                backendStatus.textContent = `Backend online · ${String(native.state || 'NATIVE_UNKNOWN')}`;
+                backendStatus.title = `${String(health.service || 'Trinity API')} ${String(health.version || '')}`.trim();
+            }
+            else {
+                backendStatus.dataset.state = 'offline';
+                backendStatus.textContent = 'Backend offline';
+                backendStatus.title = `GET ${apiUrl('/health')} did not answer as healthy`;
+            }
+        }
+        catch {
+            backendStatus.dataset.state = 'offline';
+            backendStatus.textContent = 'Backend offline';
+            backendStatus.title = `GET ${apiUrl('/health')} did not answer`;
+        }
+    };
+    void refreshBackendStatus();
+    window.setInterval(() => { void refreshBackendStatus(); }, 30000);
 })();

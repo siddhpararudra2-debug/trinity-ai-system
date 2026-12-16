@@ -3,8 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import DataStatusBadge from '@/components/trinity/DataStatusBadge';
-
-const API = process.env.NEXT_PUBLIC_TRINITY_API_URL ?? 'http://localhost:8000/api';
+import { TRINITY_API_URL as API } from '@/lib/api/trinity';
 
 type Part = {
   id: string;

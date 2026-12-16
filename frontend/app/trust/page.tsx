@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Reveal from '@/components/sections/Reveal';
+import { TRINITY_SERVER_API_URL as API } from '@/lib/api/trinity';
 
 /**
  * M31 trust pages: privacy, terms, refund & cancellation, design
@@ -15,8 +16,6 @@ export const metadata: Metadata = {
   description:
     'Privacy, terms, refund and cancellation, and design ownership — the deployment policy copy, each marked DRAFT pending lawyer review.',
 };
-
-const API = process.env.NEXT_PUBLIC_TRINITY_API_URL ?? 'http://localhost:8000/api';
 
 type Policy = {
   slug: string;

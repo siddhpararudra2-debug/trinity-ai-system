@@ -2,9 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { getArtifactUrl } from '@/lib/api/trinity';
-
-const API = process.env.NEXT_PUBLIC_TRINITY_API_URL ?? 'http://localhost:8000/api';
+import { getArtifactUrl, TRINITY_API_URL as API } from '@/lib/api/trinity';
 
 type Project = {
   record_id: string;

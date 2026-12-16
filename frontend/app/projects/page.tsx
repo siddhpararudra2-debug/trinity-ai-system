@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Reveal from '@/components/sections/Reveal';
 import SavedProjects from '@/components/trinity/SavedProjects';
+import { TRINITY_SERVER_API_URL as API } from '@/lib/api/trinity';
 
 /**
  * Artifacts and the part catalog, both read from the running backend rather
@@ -16,8 +17,6 @@ export const metadata: Metadata = {
   description:
     'Trinity AI artifacts: checksummed STL, GLB, JSON and STEP outputs with job provenance, validation records and SQLite lineage.',
 };
-
-const API = process.env.NEXT_PUBLIC_TRINITY_API_URL ?? 'http://localhost:8000/api';
 
 type CatalogPart = {
   name: string;

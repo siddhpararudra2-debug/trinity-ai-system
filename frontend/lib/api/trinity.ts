@@ -3,8 +3,16 @@
  * Preserves POST /requirements/execute contract and response envelope.
  */
 
-export const TRINITY_API_URL =
-  process.env.NEXT_PUBLIC_TRINITY_API_URL ?? 'http://localhost:8000/api';
+const configuredApiUrl = process.env.NEXT_PUBLIC_TRINITY_API_URL?.trim();
+export const TRINITY_API_URL = configuredApiUrl || '/api';
+const internalApiOrigin = (
+  process.env.TRINITY_INTERNAL_API_URL ??
+  `http://127.0.0.1:${process.env.TRINITY_API_PORT || '8000'}`
+).replace(/\/+$/, '');
+// Server Components cannot fetch a relative URL; the browser keeps same-origin.
+export const TRINITY_SERVER_API_URL = /^https?:\/\//i.test(TRINITY_API_URL)
+  ? TRINITY_API_URL
+  : `${internalApiOrigin}${TRINITY_API_URL.startsWith('/') ? '' : '/'}${TRINITY_API_URL}`;
 
 export type ArtifactOut = {
   artifact_id: string;
@@ -200,6 +208,46 @@ export type EngineInfo = {
   capabilities: string[];
   status?: string | null;
 };
+
+export type BackendHealth = {
+  status: string;
+  service?: string;
+  version?: string;
+  native?: {
+    state?: string;
+    exe?: string | null;
+    detail?: string;
+  };
+};
+
+/** Read GET /api/health for truthful backend/native status; null = unreachable. */
+export async function getBackendHealth(): Promise<BackendHealth | null> {
+  try {
+    const response = await fetch(`${TRINITY_API_URL}/health`, { cache: 'no-store' });
+    if (!response.ok) return null;
+    const payload: unknown = await response.json().catch(() => null);
+    if (!payload || typeof payload !== 'object') return null;
+    const body = payload as Record<string, unknown>;
+    if (typeof body.status !== 'string') return null;
+    const native = body.native && typeof body.native === 'object'
+      ? body.native as Record<string, unknown>
+      : undefined;
+    return {
+      status: body.status,
+      service: typeof body.service === 'string' ? body.service : undefined,
+      version: typeof body.version === 'string' ? body.version : undefined,
+      native: native
+        ? {
+            state: typeof native.state === 'string' ? native.state : undefined,
+            exe: typeof native.exe === 'string' ? native.exe : null,
+            detail: typeof native.detail === 'string' ? native.detail : undefined,
+          }
+        : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
 
 export async function getEngines(): Promise<EngineInfo[] | null> {
   try {

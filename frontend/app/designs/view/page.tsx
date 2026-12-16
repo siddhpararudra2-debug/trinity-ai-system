@@ -1,11 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiErrorMessage, executeEngine, type TrinityResult } from '@/lib/api/trinity';
+import { apiErrorMessage, executeEngine, TRINITY_API_URL as API, type TrinityResult } from '@/lib/api/trinity';
 import DataStatusBadge from '@/components/trinity/DataStatusBadge';
 import FixInspectExplain from '@/components/trinity/FixInspectExplain';
-
-const API = process.env.NEXT_PUBLIC_TRINITY_API_URL ?? 'http://localhost:8000/api';
 
 type CheckStatus = 'PASS' | 'WARN' | 'FAIL';
 type Check = {

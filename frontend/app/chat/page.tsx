@@ -15,6 +15,7 @@ import {
   type ParseSummary,
   type TrinityResult,
 } from '@/lib/api/trinity';
+import BackendStatus from '@/components/trinity/BackendStatus';
 
 type Message = {
   id: number;
@@ -483,10 +484,7 @@ export default function ChatPage() {
             <small>AI ENGINEERING SYSTEM</small>
           </span>
         </Link>
-        <span className="system-ready" aria-label="System status">
-          <i aria-hidden="true" />
-          SYSTEM READY
-        </span>
+        <BackendStatus className="system-ready" />
         <Link href="/" className="chat-topbar-cta">
           OPEN WORKSPACE <span aria-hidden="true">→</span>
         </Link>

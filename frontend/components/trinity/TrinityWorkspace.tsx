@@ -11,6 +11,7 @@ import BridgedEngines from './BridgedEngines';
 import DagRunPanel from './DagRunPanel';
 import type { WorkflowNodeSpec } from './DagRunPanel';
 import AgentPanel from './AgentPanel';
+import BackendStatus from './BackendStatus';
 
 const DEFAULT_DAG: WorkflowNodeSpec[] = [
   {
@@ -58,6 +59,7 @@ export default function TrinityWorkspace() {
             <div className="systems-head" style={{ marginBottom: 32 }}>
               <div>
                 <h2 id="live-result-title">Specification. Geometry. Verdict.</h2>
+                <BackendStatus style={{ marginTop: 10, color: 'var(--trinity-gray)' }} />
               </div>
               <p className="lede">
                 One envelope: <span className="mono">result</span> ·{' '}

@@ -2,9 +2,7 @@
 
 import { useState } from 'react';
 
-import { apiErrorMessage } from '@/lib/api/trinity';
-
-const API = process.env.NEXT_PUBLIC_TRINITY_API_URL ?? 'http://localhost:8000/api';
+import { apiErrorMessage, TRINITY_API_URL as API } from '@/lib/api/trinity';
 
 type CheckStatus = 'PASS' | 'WARN' | 'FAIL';
 type Check = {

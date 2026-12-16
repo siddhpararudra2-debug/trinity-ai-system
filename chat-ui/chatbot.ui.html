@@ -60,6 +60,11 @@
     @media (max-width: 560px) { .attach { width: 38px; height: 38px; flex-basis: 38px; border-radius: 12px; } .chat-dock { padding-left: 8px; gap: 8px; } .chat-dock .message { padding-left: 50px; } .attachment-list { bottom: max(90px, calc(env(safe-area-inset-bottom) + 82px)); width: calc(100vw - 32px); } }
     .header-actions { position: fixed; z-index: 4; top: max(20px, env(safe-area-inset-top)); right: max(28px, env(safe-area-inset-right)); display: flex; align-items: center; gap: 8px; }
     .header-button, .panel-close { min-height: 38px; padding: 0 14px; border: 1px solid rgba(255,255,255,.19); border-radius: 12px; background: rgba(5,5,7,.20); color: rgba(255,255,255,.88); font: 500 12px/1 Inter, system-ui, sans-serif; cursor: pointer; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); transition: background .2s ease, border-color .2s ease, transform .2s ease; }
+    .backend-status { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; color: rgba(255,255,255,.7); font: 600 9px/1.2 Inter, system-ui, sans-serif; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
+    .backend-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #b57e1a; }
+    .backend-status[data-state="online"]::before { background: #69d28b; }
+    .backend-status[data-state="offline"]::before { background: #ff7a6e; }
+    @media (max-width: 700px) { .backend-status { display: none; } }
     .header-button:hover, .panel-close:hover { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.38); }
     .header-button:active, .panel-close:active { transform: scale(.97); }
     .new-chat-button, .panel-new-chat { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.27); }
@@ -160,6 +165,7 @@
   </div>
   <div class="wordmark" aria-label="trinity.ai">trinity.ai</div>
   <nav class="header-actions" aria-label="Chat controls">
+    <span class="backend-status" id="backend-status" data-state="checking" data-testid="backend-status">Checking backend</span>
     <button class="header-button" id="history-open" type="button" aria-label="Open chat history">History</button>
     <button class="header-button" id="settings-open" type="button" aria-label="Open settings">Settings</button>
     <button class="header-button new-chat-button" id="new-chat" type="button">+ New chat</button>
