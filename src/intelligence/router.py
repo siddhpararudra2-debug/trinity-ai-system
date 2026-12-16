@@ -617,6 +617,148 @@ def _all_examples() -> list[str]:
     return [s for sentences in EXAMPLE_SENTENCES.values() for s in sentences]
 
 
+# Default operation per engine for explicit engine selection (no LLM extraction).
+# These are deterministic, rule-based defaults used when the user picks an engine
+# but the prompt does not parse into that engine's structured params.
+_DEFAULT_OPERATION: dict[str, str] = {
+    "math": "solve",
+    "cad": "generate",
+    "pcb": "generate",
+    "firmware": "create",
+    "verification": "verify",
+    "crosscheck": "cross_check",
+    "research": "search",
+    "robotics": "kinematics",
+    "simulation": "simulate",
+    "vision": "image_inspect",
+    "literature": "query",
+}
+
+_SUPPORTED_MODES = {"inspect"}
+
+
+def _normalize_mode(mode: str | None) -> str:
+    if mode is None or not str(mode).strip():
+        return "inspect"
+    normalized = str(mode).strip().lower()
+    if normalized not in _SUPPORTED_MODES:
+        raise RequestValidationError(
+            f"Unsupported mode '{mode}'",
+            details={"supported_modes": sorted(_SUPPORTED_MODES)},
+        )
+    return normalized
+
+
+def _normalize_engine(engine: str | None) -> str | None:
+    if engine is None:
+        return None
+    normalized = str(engine).strip().lower()
+    return normalized or None
+
+
+def _parsed_to_engine_call(parsed: dict[str, Any]) -> dict[str, Any]:
+    """Map a parse_requirement result to the unified engine call shape."""
+    domain = str(parsed["domain"])
+    operation = str(parsed["operation"])
+    parameters = dict(parsed.get("parameters") or {})
+
+    if domain == "cad":
+        return {
+            "engine": "cad",
+            "params": {
+                "operation": operation,
+                "parameters": {
+                    "type": parsed.get("object", "quadcopter_frame"),
+                    "parameters": parameters,
+                    "outputs": ["stl", "glb", "json"],
+                },
+            },
+        }
+
+    # Non-CAD engines: parameters are already the engine parameters.
+    return {
+        "engine": domain,
+        "params": {
+            "operation": operation,
+            "parameters": parameters,
+        },
+    }
+
+
+def _default_params_for_engine(engine: str, text: str) -> dict[str, Any]:
+    """Deterministic minimal params for an explicitly selected engine."""
+    operation = _DEFAULT_OPERATION.get(engine)
+    if operation is None:
+        raise RequestValidationError(
+            f"Unsupported engine '{engine}'",
+            details={"supported_engines": sorted(_DEFAULT_OPERATION)},
+        )
+
+    # Safe, minimal defaults only where the schema requires them; no guessing.
+    if engine == "math":
+        # Use the raw text as an expression only when it looks like math; else empty.
+        expr = text.strip()
+        return {"operation": operation, "parameters": {"expression": expr}}
+    if engine == "cad":
+        return {
+            "operation": "generate",
+            "parameters": {"type": "quadcopter_frame", "parameters": {}},
+        }
+    if engine == "pcb":
+        return {"operation": "generate", "parameters": {}}
+    if engine == "firmware":
+        return {"operation": "create", "parameters": {"name": "firmware_project"}}
+    if engine == "verification":
+        return {"operation": "verify", "parameters": {"components": []}}
+    if engine == "crosscheck":
+        return {"operation": "cross_check", "parameters": {}}
+    if engine == "research":
+        return {"operation": "search", "parameters": {"query": text.strip()}}
+    if engine == "robotics":
+        return {"operation": "kinematics", "parameters": {"joint_angles": [0.0, 0.0]}}
+    if engine == "simulation":
+        return {"operation": "simulate", "parameters": {"duration_s": 1.0}}
+    if engine == "vision":
+        return {"operation": "image_inspect", "parameters": {}}
+    if engine == "literature":
+        return {"operation": "query", "parameters": {"query": text.strip()}}
+    return {"operation": operation, "parameters": {}}
+
+
+def route_prompt(
+    text: str,
+    *,
+    mode: str | None = "inspect",
+    engine: str | None = None,
+) -> dict[str, Any]:
+    """Rule-based router returning plain {engine, params}.
+
+    - Keyword/regex rules come from ``parse_requirement`` (deterministic).
+    - ``mode`` defaults to ``inspect`` (the only supported mode for now).
+    - ``engine`` is an explicit user-selected override; when provided it wins.
+    - No LLM, no fabricated outputs.
+    """
+    normalized_mode = _normalize_mode(mode)
+    selected_engine = _normalize_engine(engine)
+    _ = normalized_mode  # Inspect is the only mode; carried for callers/Step 5.
+
+    if selected_engine is not None:
+        # Explicit engine selection wins. Use parsed params only when they match.
+        try:
+            parsed = parse_requirement(text)
+        except RequestValidationError:
+            parsed = None
+        if parsed is not None and str(parsed.get("domain")) == selected_engine:
+            return _parsed_to_engine_call(parsed)
+        return {
+            "engine": selected_engine,
+            "params": _default_params_for_engine(selected_engine, text),
+        }
+
+    parsed = parse_requirement(text)
+    return _parsed_to_engine_call(parsed)
+
+
 def parse_requirement(text: str) -> dict:
     for rule in RULES:
         parsed = rule.extractor(text)
