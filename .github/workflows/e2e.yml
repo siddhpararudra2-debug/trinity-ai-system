@@ -156,7 +156,9 @@ jobs:
           while ((Get-Date) -lt $deadline -and (-not ($api -and $web))) {
             Start-Sleep -Seconds 5
             try { $api = (Invoke-WebRequest http://127.0.0.1:8000/api/health -UseBasicParsing -TimeoutSec 5).StatusCode -eq 200 } catch { $api = $false }
-            try { $web = (Invoke-WebRequest http://127.0.0.1:3000/ -UseBasicParsing -TimeoutSec 5).StatusCode -eq 200 } catch { $web = $false }
+            # start.ps1 serves both UIs from the API process; port 3000 was
+            # removed when the launcher became single-origin.
+            try { $web = (Invoke-WebRequest http://127.0.0.1:8000/ -UseBasicParsing -TimeoutSec 5).StatusCode -eq 200 } catch { $web = $false }
           }
           if (-not ($api -and $web)) {
             Write-Host "api=$api web=$web"
@@ -172,6 +174,9 @@ jobs:
       - name: Run e2e suites
         working-directory: frontend
         shell: pwsh
+        env:
+          # The launcher is single-origin: the API serves the browser UI too.
+          E2E_WEB_URL: http://127.0.0.1:8000
         run: |
           $failed = $true
           for ($attempt = 1; $attempt -le 2; $attempt++) {

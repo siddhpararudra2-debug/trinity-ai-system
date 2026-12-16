@@ -7,7 +7,7 @@
  *
  * Prerequisites, started by the caller:
  *   API  TRINITY_NATIVE_EXEC=<Trinity.exe> python -m uvicorn src.main:app --port 8000
- *   WEB  NEXT_PUBLIC_TRINITY_API_URL=http://127.0.0.1:8000/api npm start -- -p 3000
+ *   WEB  API serves the chat/workspace UI at http://127.0.0.1:8000
  *   EDGE launched with --headless=new --remote-debugging-port=9222
  *
  * Usage:  node e2e/run.mjs            # all suites
@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { openBrowser, makeChecker, sleep } from './lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const WEB = process.env.E2E_WEB_URL ?? 'http://127.0.0.1:3000';
+const WEB = process.env.E2E_WEB_URL ?? 'http://127.0.0.1:8000';
 
 const available = readdirSync(join(HERE, 'suites'))
   .filter((f) => f.endsWith('.mjs'))
