@@ -189,10 +189,10 @@ export async function generateCad(input: {
   parameters: Record<string, number>;
   outputs: string[];
 }): Promise<TrinityResult> {
-  const response = await fetch(`${TRINITY_API_URL}/cad/generate`, {
+  const response = await fetch(`${TRINITY_API_URL}/engines/cad`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
+    body: JSON.stringify({ operation: 'generate', parameters: input }),
   });
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) throw apiError(payload, response.status);
@@ -270,10 +270,10 @@ export async function executeEngine(
   operation: string,
   parameters: Record<string, unknown> = {},
 ): Promise<TrinityResult> {
-  const response = await fetch(`${TRINITY_API_URL}/execute`, {
+  const response = await fetch(`${TRINITY_API_URL}/engines/${engine}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ engine, operation, parameters }),
+    body: JSON.stringify({ operation, parameters }),
   });
 
   const payload: unknown = await response.json().catch(() => null);

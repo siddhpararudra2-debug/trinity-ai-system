@@ -37,6 +37,8 @@ from src.core.config import (
 from src.core.errors import (
     ArtifactNotFoundError,
     EngineExecutionError,
+    EngineNotFoundError,
+    NotImplemented as NotImplementedError,
     PlanLimitError,
     RequestValidationError,
     TrinityError,
@@ -98,6 +100,19 @@ from src.intelligence.plan import (
     parse_plan,
     plan_frame,
     validate_plan,
+)
+from src.models.engine_contracts import (
+    CadEngineRequest,
+    CrosscheckEngineRequest,
+    FirmwareEngineRequest,
+    LiteratureEngineRequest,
+    MathEngineRequest,
+    PcbEngineRequest,
+    ResearchEngineRequest,
+    RoboticsEngineRequest,
+    SimulationEngineRequest,
+    VerificationEngineRequest,
+    VisionEngineRequest,
 )
 from src.workflows.dag import WorkflowNode, ordered as ordered_nodes
 
@@ -1185,9 +1200,7 @@ async def _execute_tool(
     return await asyncio.to_thread(job_manager.run_sync, engine, operation, parameters)
 
 
-@router.post("/rag/ingest")
-@router.post("/literature/ingest")
-async def literature_rag_ingest(body: dict[str, Any]) -> dict[str, Any]:
+def _literature_ingest(body: dict[str, Any]) -> dict[str, Any]:
     """Ingest documents into `RagPipeline`; label embedding vs hash fallback."""
     raw_documents = body.get("documents", body.get("docs", body.get("chunks")))
     if not isinstance(raw_documents, list) or not raw_documents:
@@ -1225,9 +1238,14 @@ async def literature_rag_ingest(body: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@router.post("/rag/query")
-@router.post("/literature/query")
-async def literature_rag_query(body: dict[str, Any]) -> dict[str, Any]:
+@router.post("/rag/ingest")
+@router.post("/literature/ingest")
+async def literature_rag_ingest(body: dict[str, Any]) -> dict[str, Any]:
+    """Ingest documents into `RagPipeline`; label embedding vs hash fallback."""
+    return _literature_ingest(body)
+
+
+def _literature_query(body: dict[str, Any]) -> dict[str, Any]:
     """Query `RagPipeline`; responses always state embedding/fallback mode."""
     query = str(body.get("query") or body.get("question") or body.get("text") or "").strip()
     if not query:
@@ -1249,6 +1267,13 @@ async def literature_rag_query(body: dict[str, Any]) -> dict[str, Any]:
         "fallback_label": _rag_mode_label(mode, fallback),
         "hash_fallback": mode == "hash",
     }
+
+
+@router.post("/rag/query")
+@router.post("/literature/query")
+async def literature_rag_query(body: dict[str, Any]) -> dict[str, Any]:
+    """Query `RagPipeline`; responses always state embedding/fallback mode."""
+    return _literature_query(body)
 
 
 @router.post("/intelligence/stream-plan")
@@ -2121,3 +2146,122 @@ def fix_restore(
         "restored_warn_count": restored_warn_count,
         "restore_snapshot_id": snapshot_id,
     }
+
+
+# ------------------------------------------------- Unified engine endpoints ---
+# One typed endpoint per engine: POST /api/engines/<engine> with a JSON
+# body {"operation": "<op>", "parameters": {...}}. The request models in
+# src/models/engine_contracts.py validate the operation name and the
+# parameters at the API edge; the dumped parameters are handed to the
+# engine through the job manager, so every call is a real tracked job.
+
+
+def _engine_request_parameters(req: Any) -> dict[str, Any]:
+    """Dump a validated typed request into the flat engine parameters."""
+    return req.parameters.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+
+async def _dispatch_engine_request(engine: str, req: Any) -> dict[str, Any]:
+    parameters = _engine_request_parameters(req)
+    return await asyncio.to_thread(
+        job_manager.run_sync, engine, req.operation, parameters
+    )
+
+
+@router.post("/engines/math", response_model=ToolResponse)
+async def engines_math(req: MathEngineRequest) -> dict[str, Any]:
+    """Typed math request; operation is "solve" or "evaluate"."""
+    return await _dispatch_engine_request("math", req)
+
+
+@router.post("/engines/cad", response_model=ToolResponse)
+async def engines_cad(req: CadEngineRequest) -> dict[str, Any]:
+    """Typed CAD request; operation is generate/validate/preview/export/families/nest/drawings."""
+    return await _dispatch_engine_request("cad", req)
+
+
+@router.post("/engines/pcb", response_model=ToolResponse)
+async def engines_pcb(req: PcbEngineRequest) -> dict[str, Any]:
+    """Typed PCB request; operation is generate/validate/export/add_net/add_track."""
+    return await _dispatch_engine_request("pcb", req)
+
+
+@router.post("/engines/firmware", response_model=ToolResponse)
+async def engines_firmware(req: FirmwareEngineRequest) -> dict[str, Any]:
+    """Typed firmware request; operation is create/select_mcu/configure_pin/configure_peripheral/generate/validate/build."""
+    return await _dispatch_engine_request("firmware", req)
+
+
+@router.post("/engines/verification", response_model=ToolResponse)
+async def engines_verification(req: VerificationEngineRequest) -> dict[str, Any]:
+    """Typed verification request; operation is "verify"."""
+    return await _dispatch_engine_request("verification", req)
+
+
+@router.post("/engines/crosscheck", response_model=ToolResponse)
+async def engines_crosscheck(req: CrosscheckEngineRequest) -> dict[str, Any]:
+    """Typed cross-check request; operation is "cross_check"."""
+    return await _dispatch_engine_request("crosscheck", req)
+
+
+@router.post("/engines/research", response_model=ToolResponse)
+async def engines_research(req: ResearchEngineRequest) -> dict[str, Any]:
+    """Typed research request; operation is "search"."""
+    return await _dispatch_engine_request("research", req)
+
+
+@router.post("/engines/robotics", response_model=ToolResponse)
+async def engines_robotics(req: RoboticsEngineRequest) -> dict[str, Any]:
+    """Typed robotics request; operation is kinematics/trajectory_plan."""
+    return await _dispatch_engine_request("robotics", req)
+
+
+@router.post("/engines/simulation", response_model=ToolResponse)
+async def engines_simulation(req: SimulationEngineRequest) -> dict[str, Any]:
+    """Typed simulation request; operation is simulate/simulate_spring_chain."""
+    return await _dispatch_engine_request("simulation", req)
+
+
+@router.post("/engines/vision", response_model=ToolResponse)
+async def engines_vision(req: VisionEngineRequest) -> dict[str, Any]:
+    """Typed vision request; operation is image_inspect/image_resize/image_grayscale/image_edges/image_stats/image_contours/image_match_features/document_parse."""
+    return await _dispatch_engine_request("vision", req)
+
+
+@router.post("/engines/literature", response_model=ToolResponse)
+async def engines_literature(req: LiteratureEngineRequest) -> dict[str, Any]:
+    """Typed literature request; operation is ingest/query, backed by the RagPipeline."""
+    parameters = _engine_request_parameters(req)
+    if req.operation == "ingest":
+        payload = _literature_ingest(parameters)
+    else:
+        payload = _literature_query(parameters)
+    return {
+        "success": True,
+        "engine": "literature",
+        "operation": req.operation,
+        "result": payload,
+        "artifacts": [],
+        "validation": None,
+        "errors": [],
+        "job_id": str(uuid.uuid4()),
+    }
+
+
+@router.post("/engines/collaboration")
+async def engines_collaboration() -> dict[str, Any]:
+    """Explicit placeholder for the not-yet-chosen collaboration capability."""
+    raise NotImplementedError(
+        "The collaboration capability is not implemented; "
+        "no engine is registered under this name."
+    )
+
+
+@router.post("/engines/{engine}")
+async def engines_unknown_engine(engine: str) -> dict[str, Any]:
+    """Fallback: unknown engine names are a 404, never a silent call."""
+    registered = sorted({entry["name"] for entry in registry.list()})
+    raise EngineNotFoundError(
+        f"Unknown engine '{engine}'. Registered engines: {', '.join(registered)}",
+        details={"available": registered},
+    )

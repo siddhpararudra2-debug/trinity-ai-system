@@ -64,6 +64,7 @@ def trinity_error_handler(request: Request, exc: TrinityError) -> JSONResponse:
         "geometry_validation_error": 422,
         "engine_execution_error": 400,
         "capability_unavailable": 501,
+        "not_implemented": 501,
         # M30 accounts: auth failures are the caller's fault, conflicts
         # are 409, and a locked account is 423 (Locked) with retry_after.
         "auth_error": 401,

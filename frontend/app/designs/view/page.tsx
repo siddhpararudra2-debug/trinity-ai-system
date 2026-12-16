@@ -133,12 +133,33 @@ export default function DesignRecordPage() {
         name: id,
         mcu: 'ESP32-WROOM-32',
       });
-      const firmwareGenerated: TrinityResult = await executeEngine('firmware', 'generate', {
-        mcu: 'ESP32-WROOM-32',
-        project_id: id,
-        features: [],
-        pins: [],
-      });
+      const firmwareProject =
+        (firmwareCreate.result as Record<string, unknown> | undefined)?.project ??
+        null;
+      let project = firmwareProject;
+      if (project) {
+        const firmwareSelected: TrinityResult = await executeEngine('firmware', 'select_mcu', {
+          project,
+          mcu: 'ESP32-WROOM-32',
+        });
+        project =
+          (firmwareSelected.result as Record<string, unknown> | undefined)?.project ??
+          project;
+      }
+      const firmwareGenerated: TrinityResult = await executeEngine('firmware', 'generate', project
+        ? {
+            project,
+            mcu: 'ESP32-WROOM-32',
+            project_id: id,
+            features: [],
+            pins: [],
+          }
+        : {
+            mcu: 'ESP32-WROOM-32',
+            project_id: id,
+            features: [],
+            pins: [],
+          });
       const jobs = [cad, pcb, firmwareCreate, firmwareGenerated];
       const built = await readJson(await fetch(`${API}/projects/from-engine-results`, {
         method: 'POST',

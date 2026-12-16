@@ -88,3 +88,7 @@ class PlanLimitError(TrinityError):
 
 class CapabilityUnavailableError(TrinityError):
     code = "capability_unavailable"
+
+
+class NotImplemented(TrinityError):
+    code = "not_implemented"

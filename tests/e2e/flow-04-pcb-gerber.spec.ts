@@ -20,7 +20,7 @@ test.describe('Flow 4 — PCB and Gerber export', { tag: NATIVE_MODE ? undefined
 
   const waitForOperation = (page: import('@playwright/test').Page, operation: string) =>
     page.waitForResponse((res) => {
-      if (res.request().method() !== 'POST' || !new URL(res.url()).pathname.endsWith('/api/execute')) {
+      if (res.request().method() !== 'POST' || !new URL(res.url()).pathname.endsWith('/api/engines/pcb')) {
         return false;
       }
       const body = res.request().postDataJSON() as { operation?: string } | null;
