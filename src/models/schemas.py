@@ -315,6 +315,46 @@ class WorkflowExecuteResponse(BaseModel):
     errors: list[dict[str, Any]] = Field(default_factory=list)
 
 
+# ------------------------------------------------------------------ run ---
+
+
+class RunRequest(BaseModel):
+    """One prompt through router -> planner -> engines -> verification."""
+
+    prompt: str = Field(..., min_length=1, max_length=4000)
+    mode: str | None = None
+    engine: str | None = None
+
+
+class RunStepResult(BaseModel):
+    id: str
+    engine: str
+    operation: str
+    depends_on: list[str] = Field(default_factory=list)
+    status: str  # queued | completed | failed
+    job_id: str = ""
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    result: dict[str, Any] = Field(default_factory=dict)
+    artifacts: list[ArtifactOut] = Field(default_factory=list)
+    validation: ValidationOut | None = None
+    errors: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class RunResponse(BaseModel):
+    success: bool
+    prompt: str
+    mode: str
+    engine: str
+    operation: str
+    template: str
+    answer: str
+    steps: list[RunStepResult] = Field(default_factory=list)
+    files: list[ArtifactOut] = Field(default_factory=list)
+    calculations: dict[str, Any] = Field(default_factory=dict)
+    docs: list[dict[str, Any]] = Field(default_factory=list)
+    errors: list[dict[str, Any]] = Field(default_factory=list)
+
+
 class UpdateApplyRequest(BaseModel):
     # Explicit opt-in: the updater never applies without this flag.
     confirm: bool = False

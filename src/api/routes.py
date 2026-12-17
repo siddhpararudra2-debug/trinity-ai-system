@@ -64,6 +64,7 @@ from src.engines.crosscheck.snapshots import (
 from src.engines.native_bridge import native_status
 from src.engines.registry import registry
 from src.intelligence.router import parse_requirement
+from src.intelligence.run import run_prompt
 from src.jobs.manager import job_manager
 from src.llm.adapters import LLMAdapter, get_adapter
 from src.rag import RagPipeline
@@ -81,6 +82,8 @@ from src.models.schemas import (
     LoginRequest,
     MathSolveRequest,
     RequirementRequest,
+    RunRequest,
+    RunResponse,
     StreamPlanRequest,
     ToolResponse,
     UpdateApplyRequest,
@@ -2265,3 +2268,17 @@ async def engines_unknown_engine(engine: str) -> dict[str, Any]:
         f"Unknown engine '{engine}'. Registered engines: {', '.join(registered)}",
         details={"available": registered},
     )
+
+
+# ---------------------------------------------- unified prompt /run (Step 5) ---
+
+
+@router.post("/run", response_model=RunResponse)
+async def run(req: RunRequest) -> dict[str, Any]:
+    """Run one prompt through router -> planner -> engines -> verification.
+
+    Returns the deterministic answer, per-step statuses and results, real
+    artifacts as files, engine calculations, document outputs and copied
+    errors in a single response. No LLM is involved.
+    """
+    return await run_prompt(req.prompt, mode=req.mode, engine=req.engine)
