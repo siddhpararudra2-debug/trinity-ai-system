@@ -14,8 +14,7 @@ import re
 from typing import Any
 
 from src.core.errors import RequestValidationError
-from src.intelligence.router import route_prompt
-from src.intelligence.workflow_planner import plan_workflow
+from src.intelligence.intent_planner import llm_parse_intent_and_plan
 from src.jobs.manager import job_manager
 
 _REFERENCE_RE = re.compile(r"\{node:([^}]+)\}\.([A-Za-z0-9_.]+)")
@@ -248,8 +247,9 @@ async def run_prompt(
     engine: str | None = None,
 ) -> dict[str, Any]:
     """Run one prompt end to end and return answer/files/calculations/docs."""
-    routed = route_prompt(prompt, mode=mode or "inspect", engine=engine)
-    plan = plan_workflow(routed)
+    parsed = llm_parse_intent_and_plan(prompt, mode=mode, engine=engine)
+    routed = parsed["intent"]
+    plan = parsed["plan"]
     normalized_mode = (mode or "inspect").strip().lower() or "inspect"
 
     results: dict[str, dict[str, Any]] = {}

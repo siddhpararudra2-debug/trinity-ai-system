@@ -142,6 +142,15 @@ engine call and is explicitly labeled `source="deterministic_router"`; it is not
 a fake model response. Without provider configuration `available()` is false,
 and real provider calls fail truthfully rather than inventing output.
 
+## Prompt intent and planning seam (Step 7)
+
+`POST /api/run` routes and plans through `llm_parse_intent_and_plan(prompt)` in
+`src/intelligence/intent_planner.py`, marked `LLM INTEGRATION POINT`. It
+currently delegates to the deterministic `route_prompt()` + `plan_workflow()`
+and returns `{"intent": {"engine", "params"}, "plan": {"template", "steps"}}`.
+See [docs/LLM_INTEGRATION.md](docs/LLM_INTEGRATION.md) for the replacement
+contract and validation requirements.
+
 ## Example
 
 ```python
