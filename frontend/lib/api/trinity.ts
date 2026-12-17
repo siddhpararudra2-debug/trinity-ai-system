@@ -482,6 +482,70 @@ export async function runAgent(
   return payload as AgentRunOut;
 }
 
+export async function runPrompt(
+  prompt: string,
+  options: { mode?: string; engine?: string } = {},
+): Promise<RunResponse> {
+  const body: Record<string, unknown> = { prompt };
+  if (options.mode) body.mode = options.mode;
+  if (options.engine) body.engine = options.engine;
+  const response = await fetch(`${TRINITY_API_URL}/run`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw apiError(payload, response.status);
+  }
+  if (!payload || typeof payload !== 'object' || !('success' in payload) || !('steps' in payload)) {
+    throw new Error('The API returned an invalid response.');
+  }
+  return payload as RunResponse;
+}
+
+export type RunErrorPayload = {
+  code?: string;
+  message: string;
+  details?: unknown;
+  step_id?: string;
+};
+
+export type RunStepResult = {
+  id: string;
+  engine: string;
+  operation: string;
+  depends_on: string[];
+  status: string;
+  job_id: string;
+  parameters: Record<string, unknown>;
+  result: Record<string, unknown>;
+  artifacts: ArtifactOut[];
+  validation: ValidationOut | null;
+  errors: RunErrorPayload[];
+};
+
+export type RunDoc = {
+  kind: string;
+  step_id?: string;
+  [key: string]: unknown;
+};
+
+export type RunResponse = {
+  success: boolean;
+  prompt: string;
+  mode: string;
+  engine: string;
+  operation: string;
+  template: string;
+  answer: string;
+  steps: RunStepResult[];
+  files: ArtifactOut[];
+  calculations: Record<string, Record<string, unknown>>;
+  docs: RunDoc[];
+  errors: RunErrorPayload[];
+};
+
 export async function executeRequirement(text: string): Promise<TrinityResult> {
   const response = await fetch(`${TRINITY_API_URL}/requirements/execute`, {
     method: 'POST',

@@ -5,9 +5,43 @@
     type?: string;
     path?: string;
     size_bytes?: number;
+    checksum?: string;
   };
   type ValidationInfo = { status?: string; checks?: Record<string, unknown> };
   type MessageError = { code: string; message: string; details?: unknown };
+  type ErrorPayload = { code?: string; message?: string; details?: unknown; step_id?: string };
+  type RunStepResult = {
+    id: string;
+    engine: string;
+    operation: string;
+    depends_on?: string[];
+    status: string;
+    job_id?: string;
+    parameters?: Record<string, unknown>;
+    result?: Record<string, unknown>;
+    artifacts?: ArtifactRef[];
+    validation?: ValidationInfo | null;
+    errors?: ErrorPayload[];
+  };
+  type RunDoc = {
+    kind?: string;
+    step_id?: string;
+    [key: string]: unknown;
+  };
+  type RunResponse = {
+    success?: boolean;
+    prompt?: string;
+    mode?: string;
+    engine?: string;
+    operation?: string;
+    template?: string;
+    answer?: string;
+    steps?: RunStepResult[];
+    files?: ArtifactRef[];
+    calculations?: Record<string, Record<string, unknown>>;
+    docs?: RunDoc[];
+    errors?: ErrorPayload[];
+  };
   type Message = {
     role: Role;
     content: string;
@@ -15,60 +49,16 @@
     artifacts?: ArtifactRef[];
     validation?: ValidationInfo | null;
     dataStatus?: string | null;
+    run?: RunResponse;
     error?: MessageError;
   };
   type ChatSession = { id: string; title: string; updatedAt: number; messages: Message[] };
-  type ErrorPayload = { code?: string; message?: string; details?: unknown };
-  type ApiEnvelope = {
-    success?: boolean;
-    engine?: string;
-    operation?: string;
-    result?: Record<string, unknown>;
-    artifacts?: ArtifactRef[];
-    validation?: ValidationInfo | null;
-    errors?: ErrorPayload[];
-    job_id?: string;
-    data_status?: string;
-  };
-  type JobRecord = {
-    job_id: string;
-    status: string;
-    result?: Record<string, unknown> | null;
-    error?: ErrorPayload | null;
-  };
-  type PlanNode = {
-    id: string;
-    engine: string;
-    operation: string;
-    parameters?: Record<string, unknown>;
-    dependencies?: string[];
-  };
-  type PlanFrame = {
-    type?: string;
-    summary?: string;
-    plan?: { source?: string; summary?: string; nodes?: PlanNode[] };
-    fallback?: string;
-    job?: ApiEnvelope;
-    tool?: { engine?: string; operation?: string };
-  };
-  type WorkflowNodeResult = {
-    id: string;
-    status: string;
-    job_id?: string;
-    result?: Record<string, unknown>;
-    artifacts?: ArtifactRef[];
-    errors?: ErrorPayload[];
-  };
-  type WorkflowResponse = {
-    success?: boolean;
-    nodes?: WorkflowNodeResult[];
-    errors?: ErrorPayload[];
-  };
   type Reply = {
     content: string;
     artifacts: ArtifactRef[];
     validation: ValidationInfo | null;
     dataStatus: string | null;
+    run?: RunResponse;
     error?: MessageError;
   };
 
@@ -89,10 +79,9 @@
   const API_BASE = (
     (window as unknown as { __TRINITY_API_BASE__?: string }).__TRINITY_API_BASE__ || '/api'
   ).replace(/\/+$/, '');
-  const PLAN_TIMEOUT_MS = 180_000;
+  const RUN_TIMEOUT_MS = 180_000;
   const REQUEST_TIMEOUT_MS = 30_000;
   const UPLOAD_TIMEOUT_MS = 60_000;
-  const JOB_POLL_TIMEOUT_MS = 120_000;
   const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
   class TimeoutError extends Error {}
@@ -112,7 +101,6 @@
   }
 
   const apiUrl = (path: string): string => `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`;
-  const delay = (ms: number): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, ms));
 
   const hasDetails = (details: unknown): boolean => {
     if (details === null || details === undefined) return false;
@@ -224,142 +212,128 @@
     return payload as T;
   };
 
-  const streamPlan = async (text: string): Promise<PlanFrame> => {
-    const controller = new AbortController();
-    let timedOut = false;
-    const timer = window.setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, PLAN_TIMEOUT_MS);
+  const humanizeRunValue = (value: string): string =>
+    value.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+
+  const formatRunNumber = (value: number): string => {
+    if (Number.isInteger(value)) return String(value);
+    return String(Number(value.toFixed(6)));
+  };
+
+  const artifactFilename = (artifact: ArtifactRef): string => {
+    const name = artifact.path ? artifact.path.split(/[\\/]/).pop() || '' : '';
+    return name || `${artifact.type || 'file'}.${artifact.type || 'bin'}`;
+  };
+
+  const runStepSummary = (step: RunStepResult): string => {
+    const result = step.result || {};
+    const engine = step.engine || '';
+    if (engine === 'cad') {
+      const type = typeof result.type === 'string' ? humanizeRunValue(result.type) : 'CAD part';
+      const bits = [type];
+      if (typeof result.triangle_count === 'number') bits.push(`${result.triangle_count} triangles`);
+      return bits.join(' · ');
+    }
+    if (engine === 'pcb' && typeof result.component_count === 'number') {
+      return `PCB with ${result.component_count} component${result.component_count === 1 ? '' : 's'}`;
+    }
+    if (engine === 'firmware') {
+      const bits: string[] = [];
+      if (typeof result.mcu === 'string' && result.mcu) bits.push(`MCU ${result.mcu}`);
+      if (typeof result.project_id === 'string' && result.project_id) bits.push(`project ${result.project_id}`);
+      if (typeof result.status === 'string' && result.status) bits.push(result.status);
+      if (typeof result.source_lines === 'number') bits.push(`${result.source_lines} source lines`);
+      if (bits.length) return bits.join(' · ');
+    }
+    if (engine === 'math') {
+      const raw = result.result;
+      const values: string[] = (Array.isArray(raw) ? raw : raw === undefined || raw === null ? [] : [raw])
+        .map((item) => (typeof item === 'number' ? formatRunNumber(item) : String(item)));
+      const solvedFor = typeof result.solved_for === 'string' && result.solved_for ? `${result.solved_for} = ` : '';
+      const answer = values.length ? `${solvedFor}${values.join(', ')}` : '';
+      return [answer, typeof result.expression === 'string' ? result.expression : ''].filter(Boolean).join(' · ');
+    }
+    if (engine === 'research' && typeof result.hit_count === 'number') {
+      const docs = typeof result.total_documents === 'number' ? ` from ${result.total_documents} documents` : '';
+      return `${result.hit_count} hit${result.hit_count === 1 ? '' : 's'}${docs}`;
+    }
+    if (engine === 'verification') {
+      const bits: string[] = [];
+      if (typeof result.verified_count === 'number' && typeof result.total_components === 'number') {
+        bits.push(`${result.verified_count}/${result.total_components} verified`);
+      }
+      const unverified = Array.isArray(result.unverified) ? result.unverified : [];
+      if (unverified.length) {
+        const refs = unverified
+          .map((item) => {
+            if (!item || typeof item !== 'object') return String(item);
+            const record = item as Record<string, unknown>;
+            return [record.ref, record.part_type].filter((part) => typeof part === 'string' && part).join(' ');
+          })
+          .filter(Boolean);
+        if (refs.length) bits.push(`unverified: ${refs.join(', ')}`);
+      }
+      if (bits.length) return bits.join(' · ');
+    }
+    if (engine === 'literature') {
+      const bits: string[] = [];
+      if (typeof result.answer === 'string' && result.answer) bits.push(result.answer);
+      if (typeof result.fallback_label === 'string' && result.fallback_label) bits.push(`(${result.fallback_label})`);
+      if (bits.length) return bits.join(' ');
+    }
+    for (const key of ['summary', 'message', 'answer', 'report'] as const) {
+      const value = result[key];
+      if (typeof value === 'string' && value.trim()) return value.trim();
+    }
+    if (typeof result.verified === 'boolean') return result.verified ? 'verified' : 'not verified';
+    if (typeof result.status === 'string' && result.status) return result.status;
+    return '';
+  };
+
+  const runDocSummary = (doc: RunDoc): string => {
+    if (doc.kind === 'research_hit') {
+      const bits: string[] = [];
+      if (typeof doc.title === 'string' && doc.title) bits.push(doc.title);
+      else if (typeof doc.doc_id === 'string') bits.push(doc.doc_id);
+      if (typeof doc.score === 'number') bits.push(`score ${formatRunNumber(doc.score)}`);
+      if (typeof doc.snippet === 'string' && doc.snippet) bits.push(doc.snippet);
+      return bits.join(' · ');
+    }
+    if (doc.kind === 'literature_answer') {
+      return typeof doc.text === 'string' ? doc.text : typeof doc.answer === 'string' ? doc.answer : '';
+    }
+    if (doc.kind === 'literature_source') {
+      const bits: string[] = [];
+      if (typeof doc.source === 'string') bits.push(doc.source);
+      if (doc.page !== undefined && doc.page !== null) bits.push(`page ${String(doc.page)}`);
+      return bits.join(' · ');
+    }
+    if (doc.kind === 'document_parse') {
+      const bits: string[] = [];
+      if (typeof doc.path === 'string') bits.push(doc.path);
+      if (typeof doc.format === 'string') bits.push(doc.format);
+      if (typeof doc.page_count === 'number') bits.push(`${doc.page_count} pages`);
+      if (typeof doc.text === 'string' && doc.text) bits.push(doc.text.slice(0, 160));
+      return bits.join(' · ');
+    }
     try {
-      const response = await fetch(apiUrl('/intelligence/stream-plan'), {
-        method: 'POST',
-        headers: JSON_HEADERS,
-        body: JSON.stringify({ text }),
-        signal: controller.signal
-      });
-      if (!response.ok) {
-        throw errorFromPayload(await readBody(response), 'planner_failed', response.status);
-      }
-      if (!response.body) {
-        throw new ApiError('stream_unavailable', 'This browser could not read the planner stream.');
-      }
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let final: PlanFrame | null = null;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, '\n');
-        let boundary = buffer.indexOf('\n\n');
-        while (boundary >= 0) {
-          const block = buffer.slice(0, boundary);
-          buffer = buffer.slice(boundary + 2);
-          for (const line of block.split('\n')) {
-            if (!line.startsWith('data:')) continue;
-            const raw = line.slice(5).trim();
-            if (!raw) continue;
-            let frame: (PlanFrame & { message?: unknown }) | null = null;
-            try {
-              frame = JSON.parse(raw) as PlanFrame & { message?: unknown };
-            } catch {
-              continue;
-            }
-            if (frame.type === 'error') {
-              throw errorFromPayload(frame, 'planner_error');
-            }
-            if (frame.type === 'final') final = frame;
-          }
-          boundary = buffer.indexOf('\n\n');
-        }
-      }
-      if (timedOut) throw new TimeoutError('timeout');
-      if (!final) throw new ApiError('stream_incomplete', 'The planner closed before returning a result.');
-      return final;
-    } catch (error) {
-      if (timedOut) throw new TimeoutError('timeout');
-      throw error;
-    } finally {
-      window.clearTimeout(timer);
-      controller.abort();
+      return JSON.stringify(doc).slice(0, 240);
+    } catch {
+      return '';
     }
   };
 
-  const waitForJob = async (jobId: string): Promise<JobRecord> => {
-    const deadline = Date.now() + JOB_POLL_TIMEOUT_MS;
-    let interval = 400;
-    for (;;) {
-      const job = await requestJson<JobRecord>(`/jobs/${encodeURIComponent(jobId)}`);
-      if (job.status === 'completed' || job.status === 'failed') return job;
-      if (Date.now() >= deadline) throw new TimeoutError('timeout');
-      await delay(interval);
-      interval = Math.min(Math.round(interval * 1.5), 2000);
+  const resolveDataStatus = async (run: RunResponse): Promise<string | null> => {
+    const steps = run.steps || [];
+    for (const step of steps) {
+      const direct = step.result?.data_status;
+      if (typeof direct === 'string' && direct) return direct;
     }
-  };
-
-  const executeWorkflow = async (nodes: PlanNode[]): Promise<{ envelope: ApiEnvelope; job: JobRecord | null }> => {
-    const payload = {
-      nodes: nodes.map((node) => ({
-        id: node.id,
-        engine: node.engine,
-        operation: node.operation,
-        parameters: node.parameters || {},
-        dependencies: node.dependencies || []
-      }))
-    };
-    const response = await requestJson<WorkflowResponse>(
-      '/workflows/execute',
-      { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(payload) },
-      PLAN_TIMEOUT_MS
-    );
-    const results = response.nodes || [];
-    const completed = results.filter((node) => node.status !== 'failed');
-    const last = [...completed].reverse().find((node) => Boolean(node.job_id));
-    const planNode = last ? nodes.find((node) => node.id === last.id) : undefined;
-    let job: JobRecord | null = null;
-    let result: Record<string, unknown> = {};
-    if (last?.job_id) {
-      job = await waitForJob(last.job_id);
-      result = job.result || {};
-    }
-    const errors = [...(response.errors || []), ...results.flatMap((node) => node.errors || [])];
-    const failed = response.success === false || results.some((node) => node.status === 'failed');
-    return {
-      envelope: {
-        success: !failed,
-        engine: planNode?.engine || nodes[nodes.length - 1]?.engine,
-        operation: planNode?.operation || nodes[nodes.length - 1]?.operation,
-        result,
-        artifacts: results.flatMap((node) => node.artifacts || []),
-        validation: null,
-        errors,
-        job_id: last?.job_id
-      },
-      job
-    };
-  };
-
-  const failureFrom = (envelope: ApiEnvelope, job: JobRecord | null): MessageError | null => {
-    const primary = envelope.errors?.find((item) => item && item.message) || job?.error || null;
-    if (!primary && envelope.success !== false && job?.status !== 'failed') return null;
-    return {
-      code: String(primary?.code || 'job_failed'),
-      message: String(primary?.message || 'The request could not be completed.'),
-      ...(primary && hasDetails(primary.details) ? { details: primary.details } : {})
-    };
-  };
-
-  const resolveDataStatus = async (envelope: ApiEnvelope, job: JobRecord | null): Promise<string | null> => {
-    const direct = envelope.data_status
-      || (envelope.result?.data_status as string | undefined)
-      || (job?.result?.data_status as string | undefined);
-    if (typeof direct === 'string' && direct) return direct;
-    // The parts/fabs catalogs are the verified-data source. PCB and firmware
-    // results quote those catalogs, so read their status header/rows rather
-    // than guessing a badge.
-    const engine = envelope.engine || '';
-    if (!['pcb', 'firmware', 'parts'].includes(engine)) return null;
+    // The parts/fabs catalogs are the verified-data source. Any run that
+    // touches pcb/firmware/parts quotes those catalogs, so read their status
+    // header/rows rather than guessing a badge.
+    const engines = new Set<string>([run.engine || '', ...steps.map((step) => step.engine || '')]);
+    if (!['pcb', 'firmware', 'parts'].some((engine) => engines.has(engine))) return null;
     try {
       const response = await fetchWithTimeout(apiUrl('/parts'), { method: 'GET' }, 15_000);
       if (!response.ok) return null;
@@ -372,59 +346,65 @@
     }
   };
 
-  const successSummary = (envelope: ApiEnvelope, planSummary: string): string => {
-    const result = envelope.result || {};
-    if (typeof result.summary === 'string' && result.summary.trim()) return result.summary.trim();
-    if (typeof result.answer === 'string' && result.answer.trim()) return result.answer.trim();
-    if (typeof result.message === 'string' && result.message.trim()) return result.message.trim();
-    if (typeof result.name === 'string' && envelope.engine === 'firmware') {
-      return `Created the firmware project ${result.name}.`;
+  const primaryValidation = (run: RunResponse): ValidationInfo | null => {
+    for (const step of run.steps || []) {
+      if (step.validation?.status) return step.validation;
     }
-    if (typeof result.type === 'string') {
-      const type = result.type.replace(/_/g, ' ');
-      const extras: string[] = [];
-      if (typeof result.triangle_count === 'number') extras.push(`${result.triangle_count} triangles`);
-      if (Array.isArray(result.bounding_box_mm)) extras.push('geometry checked');
-      return `Created the ${type}.${extras.length ? ` ${extras.join(', ')}.` : ''}`;
-    }
-    if (envelope.engine === 'pcb' && typeof result.component_count === 'number') {
-      return `Created the PCB with ${result.component_count} component${result.component_count === 1 ? '' : 's'}.`;
-    }
-    if (planSummary.trim()) return planSummary.trim();
-    return `Completed ${envelope.engine || 'the engine'} ${envelope.operation || 'run'}.`;
+    return null;
   };
 
-  const generateReply = async (text: string): Promise<Reply> => {
-    const final = await streamPlan(text);
-    let envelope: ApiEnvelope;
-    let job: JobRecord | null = null;
-    if (final.job) {
-      envelope = final.job;
-      if (envelope.job_id) {
-        job = await waitForJob(envelope.job_id);
-        envelope = { ...envelope, result: { ...(envelope.result || {}), ...(job.result || {}) } };
+  const runContent = (run: RunResponse): string => {
+    const steps = run.steps || [];
+    if (!steps.length) return run.answer || 'The run returned no steps.';
+    return steps.map((step) => {
+      const summary = runStepSummary(step);
+      if (step.status === 'completed') return summary ? `${step.id}: ${summary}` : `${step.id}: completed`;
+      if (step.status === 'failed') {
+        const failure = step.errors?.[0]?.message;
+        return `${step.id} (failed): ${summary || failure || 'step failed'}`;
       }
-    } else {
-      const nodes = final.plan?.nodes || [];
-      if (!nodes.length) {
-        throw new ApiError('empty_plan', 'Trinity planned no executable steps for that request.');
-      }
-      const executed = await executeWorkflow(nodes);
-      envelope = executed.envelope;
-      job = executed.job;
+      return `${step.id} (${step.status}): ${summary || 'blocked by an upstream failure'}`;
+    }).join('\n');
+  };
+
+  const generateReply = async (
+    text: string,
+    options: { mode: string; engine: string }
+  ): Promise<Reply> => {
+    const body: Record<string, unknown> = { prompt: text, mode: options.mode || 'inspect' };
+    if (options.engine) body.engine = options.engine;
+    const run = await requestJson<RunResponse>(
+      '/run',
+      { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) },
+      RUN_TIMEOUT_MS
+    );
+    if (!run || typeof run !== 'object' || !Array.isArray(run.steps)) {
+      throw new ApiError('invalid_response', 'Trinity returned an invalid run response.');
     }
-    const artifacts = (envelope.artifacts || []).filter((artifact) => Boolean(artifact?.artifact_id));
-    const validation = envelope.validation || null;
-    const failure = failureFrom(envelope, job);
-    if (failure) {
-      return { content: failure.message, artifacts, validation, dataStatus: null, error: failure };
-    }
-    const dataStatus = await resolveDataStatus(envelope, job);
+    const normalized: RunResponse = {
+      ...run,
+      steps: (run.steps || []).map((step) => ({
+        ...step,
+        depends_on: Array.isArray(step.depends_on) ? step.depends_on : [],
+        parameters: step.parameters && typeof step.parameters === 'object' ? step.parameters : {},
+        result: step.result && typeof step.result === 'object' ? step.result : {},
+        artifacts: Array.isArray(step.artifacts) ? step.artifacts : [],
+        validation: step.validation ?? null,
+        errors: Array.isArray(step.errors) ? step.errors : [],
+        job_id: typeof step.job_id === 'string' ? step.job_id : ''
+      })),
+      files: Array.isArray(run.files) ? run.files.filter((file) => Boolean(file?.artifact_id)) : [],
+      docs: Array.isArray(run.docs) ? run.docs : [],
+      calculations: run.calculations && typeof run.calculations === 'object' ? run.calculations : {},
+      errors: Array.isArray(run.errors) ? run.errors : []
+    };
+    const dataStatus = await resolveDataStatus(normalized);
     return {
-      content: successSummary(envelope, final.plan?.summary || ''),
-      artifacts,
-      validation,
-      dataStatus
+      content: runContent(normalized),
+      artifacts: normalized.files || [],
+      validation: primaryValidation(normalized),
+      dataStatus,
+      run: normalized
     };
   };
 
@@ -446,6 +426,8 @@
   const messagesNode = getById<HTMLDivElement>('messages');
   const conversation = getElement<HTMLElement>('.conversation');
   const form = getElement<HTMLFormElement>('.chat-dock');
+  const modeSelect = getById<HTMLSelectElement>('run-mode');
+  const engineSelect = getById<HTMLSelectElement>('run-engine');
   const historyPanel = getById<HTMLElement>('history-panel');
   const settingsPanel = getById<HTMLElement>('settings-panel');
   const scrim = getById<HTMLDivElement>('panel-scrim');
@@ -508,6 +490,193 @@
     return `${index === 0 || value >= 10 ? value.toFixed(0) : value.toFixed(1)} ${units[index]}`;
   };
 
+  const appendRunBlock = (parent: HTMLElement, run: RunResponse): void => {
+    const block = document.createElement('div');
+    block.className = 'run-result';
+    block.dataset.testid = 'run-result';
+    block.dataset.runSuccess = String(Boolean(run.success));
+    block.dataset.runTemplate = run.template || '';
+
+    const meta = document.createElement('div');
+    meta.className = 'run-meta';
+    const statusChip = document.createElement('span');
+    statusChip.className = `result-chip${run.success ? ' is-ok' : ' is-fail'}`;
+    statusChip.textContent = run.success ? 'SUCCESS' : 'COMPLETED WITH FAILURES';
+    statusChip.dataset.runStatus = run.success ? 'success' : 'completed_with_failures';
+    meta.appendChild(statusChip);
+    const route = document.createElement('span');
+    route.className = 'run-route';
+    route.textContent = `${run.engine || ''}.${run.operation || ''} · ${run.template || ''} · ${run.mode || ''}`;
+    meta.appendChild(route);
+    block.appendChild(meta);
+
+    const answer = document.createElement('p');
+    answer.className = 'run-answer';
+    answer.dataset.testid = 'run-answer';
+    answer.textContent = run.answer || '';
+    block.appendChild(answer);
+
+    const steps = run.steps || [];
+    if (steps.length) {
+      const list = document.createElement('ol');
+      list.className = 'run-steps';
+      list.setAttribute('aria-label', 'Run steps');
+      steps.forEach((step) => {
+        const item = document.createElement('li');
+        item.className = 'run-step';
+        item.dataset.testid = `run-step-${step.id}`;
+        item.dataset.stepId = step.id;
+        item.dataset.stepStatus = step.status || '';
+        item.dataset.engine = step.engine || '';
+
+        const head = document.createElement('div');
+        head.className = 'run-step-head';
+        const name = document.createElement('strong');
+        name.textContent = step.id || 'step';
+        const engine = document.createElement('span');
+        engine.className = 'step-engine';
+        engine.textContent = `${step.engine || ''}.${step.operation || ''}`;
+        const status = document.createElement('span');
+        status.className = `step-status${step.status === 'completed' ? ' is-ok' : step.status === 'failed' ? ' is-fail' : ''}`;
+        status.textContent = step.status || 'unknown';
+        head.append(name, engine, status);
+        if (step.validation?.status) {
+          const validation = document.createElement('span');
+          validation.className = 'step-validation';
+          validation.textContent = step.validation.status;
+          head.appendChild(validation);
+        }
+        item.appendChild(head);
+
+        const summary = runStepSummary(step);
+        if (summary) {
+          const summaryLine = document.createElement('p');
+          summaryLine.className = 'run-step-summary';
+          summaryLine.textContent = summary;
+          item.appendChild(summaryLine);
+        }
+        const deps = step.depends_on || [];
+        if (deps.length) {
+          const depsLine = document.createElement('p');
+          depsLine.className = 'run-step-deps';
+          depsLine.textContent = `depends on: ${deps.join(', ')}`;
+          item.appendChild(depsLine);
+        }
+        const stepErrors = step.errors || [];
+        if (stepErrors.length) {
+          const errorsList = document.createElement('ul');
+          errorsList.className = 'step-errors';
+          stepErrors.forEach((error) => {
+            const li = document.createElement('li');
+            const code = document.createElement('span');
+            code.className = 'error-code';
+            code.textContent = error.code || 'step_error';
+            li.append(code, document.createTextNode(` ${error.message || ''}`));
+            errorsList.appendChild(li);
+          });
+          item.appendChild(errorsList);
+        }
+        const details = document.createElement('details');
+        details.className = 'run-step-details';
+        const summaryEl = document.createElement('summary');
+        summaryEl.textContent = 'parameters & result';
+        const pre = document.createElement('pre');
+        pre.textContent = formatDetails({
+          job_id: step.job_id || '',
+          parameters: step.parameters || {},
+          result: step.result || {},
+          validation: step.validation ?? null
+        });
+        details.append(summaryEl, pre);
+        item.appendChild(details);
+        list.appendChild(item);
+      });
+      block.appendChild(list);
+    }
+
+    const files = (run.files || []).filter((file) => Boolean(file?.artifact_id));
+    if (files.length) {
+      const section = document.createElement('div');
+      section.className = 'run-files';
+      const label = document.createElement('span');
+      label.className = 'run-section-label';
+      label.textContent = 'FILES';
+      const links = document.createElement('div');
+      links.className = 'artifact-links';
+      files.forEach((file) => {
+        const link = document.createElement('a');
+        link.className = 'artifact-link';
+        link.dataset.artifactType = file.type || '';
+        link.href = apiUrl(`/artifacts/${encodeURIComponent(file.artifact_id)}`);
+        const filename = artifactFilename(file);
+        link.download = filename;
+        link.title = file.path || '';
+        link.textContent = `${(file.type || 'file').toUpperCase()} · ${filename}`;
+        links.appendChild(link);
+      });
+      section.append(label, links);
+      block.appendChild(section);
+    }
+
+    const docs = run.docs || [];
+    if (docs.length) {
+      const section = document.createElement('div');
+      section.className = 'run-docs';
+      const label = document.createElement('span');
+      label.className = 'run-section-label';
+      label.textContent = 'DOCUMENTS';
+      const list = document.createElement('ul');
+      docs.forEach((doc) => {
+        const li = document.createElement('li');
+        li.dataset.docKind = doc.kind || '';
+        const kind = document.createElement('strong');
+        kind.textContent = doc.kind || 'doc';
+        const summary = runDocSummary(doc);
+        li.append(kind, document.createTextNode(summary ? ` ${summary}` : ''));
+        list.appendChild(li);
+      });
+      section.append(label, list);
+      block.appendChild(section);
+    }
+
+    const runErrors = run.errors || [];
+    if (runErrors.length) {
+      const section = document.createElement('div');
+      section.className = 'run-errors';
+      section.dataset.runErrors = 'true';
+      const label = document.createElement('span');
+      label.className = 'run-section-label';
+      label.textContent = 'ERRORS';
+      const list = document.createElement('ul');
+      runErrors.forEach((error) => {
+        const li = document.createElement('li');
+        const code = document.createElement('span');
+        code.className = 'error-code';
+        code.textContent = error.code || 'run_error';
+        const prefix = error.step_id ? `${error.step_id}: ` : '';
+        li.append(code, document.createTextNode(` ${prefix}${error.message || ''}`));
+        list.appendChild(li);
+      });
+      section.append(label, list);
+      block.appendChild(section);
+    }
+
+    const calculations = run.calculations || {};
+    const calculationKeys = Object.keys(calculations);
+    if (calculationKeys.length) {
+      const details = document.createElement('details');
+      details.className = 'run-step-details run-calculations';
+      const summaryEl = document.createElement('summary');
+      summaryEl.textContent = `calculations (${calculationKeys.length})`;
+      const pre = document.createElement('pre');
+      pre.textContent = formatDetails(calculations);
+      details.append(summaryEl, pre);
+      block.appendChild(details);
+    }
+
+    parent.appendChild(block);
+  };
+
   const renderResultBlock = (bubble: HTMLDivElement, message: Message): void => {
     const block = document.createElement('div');
     block.className = 'result-block';
@@ -545,23 +714,27 @@
       meta.appendChild(badge);
     }
     if (meta.childElementCount) block.appendChild(meta);
-    const artifacts = (message.artifacts || []).filter((artifact) => Boolean(artifact?.artifact_id));
-    if (artifacts.length) {
-      const links = document.createElement('div');
-      links.className = 'artifact-links';
-      artifacts.forEach((artifact) => {
-        const link = document.createElement('a');
-        link.className = 'artifact-link';
-        link.href = apiUrl(`/artifacts/${encodeURIComponent(artifact.artifact_id)}`);
-        link.dataset.artifactType = artifact.type || '';
-        const filename = artifact.path ? artifact.path.split(/[\\/]/).pop() || '' : '';
-        link.textContent = filename || `${(artifact.type || 'file').toUpperCase()} download`;
-        if (filename) link.download = filename;
-        const metaText = [artifact.type, artifact.size_bytes ? formatBytes(artifact.size_bytes) : ''].filter(Boolean).join(' · ');
-        if (metaText) link.title = metaText;
-        links.appendChild(link);
-      });
-      block.appendChild(links);
+    if (message.run) {
+      appendRunBlock(block, message.run);
+    } else {
+      const artifacts = (message.artifacts || []).filter((artifact) => Boolean(artifact?.artifact_id));
+      if (artifacts.length) {
+        const links = document.createElement('div');
+        links.className = 'artifact-links';
+        artifacts.forEach((artifact) => {
+          const link = document.createElement('a');
+          link.className = 'artifact-link';
+          link.href = apiUrl(`/artifacts/${encodeURIComponent(artifact.artifact_id)}`);
+          link.dataset.artifactType = artifact.type || '';
+          const filename = artifact.path ? artifact.path.split(/[\\/]/).pop() || '' : '';
+          link.textContent = filename || `${(artifact.type || 'file').toUpperCase()} download`;
+          if (filename) link.download = filename;
+          const metaText = [artifact.type, artifact.size_bytes ? formatBytes(artifact.size_bytes) : ''].filter(Boolean).join(' · ');
+          if (metaText) link.title = metaText;
+          links.appendChild(link);
+        });
+        block.appendChild(links);
+      }
     }
     if (block.childElementCount) bubble.appendChild(block);
   };
@@ -731,7 +904,12 @@
     renderHistory();
   };
 
-  const handlePrompt = async (chatId: string, entered: string, files: File[]): Promise<void> => {
+  const handlePrompt = async (
+    chatId: string,
+    entered: string,
+    files: File[],
+    options: { mode: string; engine: string }
+  ): Promise<void> => {
     try {
       const uploaded = files.length ? await uploadAll(files) : [];
       if (!entered) {
@@ -742,13 +920,14 @@
         });
         return;
       }
-      const reply = await generateReply(entered);
+      const reply = await generateReply(entered, options);
       persistAssistant(chatId, {
         role: 'assistant',
         content: reply.content,
         ...(reply.artifacts.length ? { artifacts: reply.artifacts } : {}),
         ...(reply.validation ? { validation: reply.validation } : {}),
         ...(reply.dataStatus ? { dataStatus: reply.dataStatus } : {}),
+        ...(reply.run ? { run: reply.run } : {}),
         ...(reply.error ? { error: reply.error } : {})
       });
     } catch (error) {
@@ -782,12 +961,13 @@
     renderMessages(chat.messages, true);
     renderHistory();
     const responseChatId = chat.id;
+    const runOptions = { mode: modeSelect.value || 'inspect', engine: engineSelect.value || '' };
     selectedFiles = [];
     fileInput.value = '';
     renderAttachmentQueue();
     input.value = '';
     input.focus();
-    void handlePrompt(responseChatId, entered, attachedFiles);
+    void handlePrompt(responseChatId, entered, attachedFiles, runOptions);
   });
 
   attachButton.addEventListener('click', () => fileInput.click());
@@ -904,4 +1084,26 @@
   };
   void refreshBackendStatus();
   window.setInterval(() => { void refreshBackendStatus(); }, 30000);
+
+  const loadRunEngines = async (): Promise<void> => {
+    try {
+      const engines = await requestJson<Array<{ name?: string }>>('/engines', { method: 'GET' });
+      if (!Array.isArray(engines)) return;
+      const names = engines
+        .map((engine) => engine?.name)
+        .filter((name): name is string => typeof name === 'string' && name.length > 0);
+      if (!names.includes('literature')) names.push('literature');
+      names.forEach((name) => {
+        const exists = [...engineSelect.options].some((option) => option.value === name);
+        if (exists) return;
+        const option = document.createElement('option');
+        option.value = name;
+        option.textContent = name;
+        engineSelect.appendChild(option);
+      });
+    } catch {
+      // Auto (router) remains available if the capability list cannot be read.
+    }
+  };
+  void loadRunEngines();
 })();

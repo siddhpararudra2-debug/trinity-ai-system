@@ -155,6 +155,52 @@
     .workspace-links { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
     .workspace-link { display: flex; align-items: center; min-height: 41px; padding: 0 13px; border: 1px solid rgba(255,255,255,.18); border-radius: 10px; background: rgba(255,255,255,.06); color: rgba(255,255,255,.8); font: 400 12px/1 Inter, system-ui, sans-serif; text-decoration: none; transition: background .2s ease, border-color .2s ease; }
     .workspace-link:hover { background: rgba(255,255,255,.14); border-color: rgba(255,255,255,.38); }
+
+    /* Run controls: mode (Inspect) and explicit engine selection. */
+    body.chat-active .conversation { bottom: 162px; }
+    .attachment-list { bottom: max(158px, calc(env(safe-area-inset-bottom) + 154px)); }
+    .run-controls { position: fixed; z-index: 3; left: 50%; bottom: max(112px, calc(env(safe-area-inset-bottom) + 112px)); transform: translateX(-50%); width: min(680px, calc(100vw - 48px)); display: flex; align-items: center; justify-content: flex-end; gap: 8px; pointer-events: none; }
+    .run-control { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid rgba(255,255,255,.16); border-radius: 10px; background: rgba(5,5,7,.42); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); pointer-events: auto; }
+    .run-control > span { color: rgba(255,255,255,.48); font: 600 9px/1 Inter, system-ui, sans-serif; letter-spacing: .14em; }
+    .run-control select { max-width: 150px; height: 26px; padding: 0 8px; border: 1px solid rgba(255,255,255,.16); border-radius: 7px; outline: none; background: rgba(255,255,255,.06); color: rgba(255,255,255,.9); font: 500 11px/1 Inter, system-ui, sans-serif; cursor: pointer; color-scheme: dark; }
+    .run-control select:focus-visible { border-color: rgba(255,255,255,.46); box-shadow: 0 0 0 2px rgba(255,255,255,.12); }
+    .run-control select option { background: #111; color: #fff; }
+    @media (max-width: 560px) {
+      body.chat-active .conversation { bottom: 136px; }
+      .attachment-list { bottom: max(130px, calc(env(safe-area-inset-bottom) + 130px)); }
+      .run-controls { bottom: max(88px, calc(env(safe-area-inset-bottom) + 88px)); width: calc(100vw - 32px); gap: 6px; justify-content: center; }
+      .run-control { padding: 3px 6px; gap: 4px; }
+      .run-control > span { font-size: 8px; }
+      .run-control select { max-width: 116px; height: 24px; font-size: 10px; }
+    }
+
+    /* Run result rendering from POST /api/run. */
+    .run-result { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .run-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .run-route { color: rgba(255,255,255,.46); font: 500 10px/1.4 Inter, system-ui, sans-serif; letter-spacing: .03em; }
+    .run-answer { margin: 0; padding: 9px 11px; border: 1px solid rgba(255,255,255,.12); border-radius: 10px; background: rgba(255,255,255,.04); color: rgba(255,255,255,.84); font: 400 12px/1.55 Inter, system-ui, sans-serif; white-space: pre-wrap; }
+    .run-steps { list-style: none; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; }
+    .run-step { padding: 8px 10px; border: 1px solid rgba(255,255,255,.12); border-radius: 10px; background: rgba(255,255,255,.035); }
+    .run-step[data-step-status="failed"] { border-color: rgba(255,132,120,.32); background: rgba(255,132,120,.06); }
+    .run-step-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font: 600 11px/1.3 Inter, system-ui, sans-serif; color: rgba(255,255,255,.92); }
+    .run-step-head strong { letter-spacing: .02em; }
+    .step-engine, .step-validation, .run-step-deps { color: rgba(255,255,255,.5); font: 400 10px/1.4 Inter, system-ui, sans-serif; }
+    .step-status { padding: 2px 6px; border: 1px solid rgba(255,255,255,.18); border-radius: 999px; font: 600 9px/1.2 Inter, system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+    .step-status.is-ok { border-color: rgba(139,214,154,.38); color: rgba(196,240,203,.94); }
+    .step-status.is-fail { border-color: rgba(255,132,120,.42); color: rgba(255,196,190,.95); }
+    .step-validation { padding: 2px 6px; border: 1px solid rgba(255,255,255,.14); border-radius: 999px; }
+    .run-step-summary { margin: 5px 0 0; color: rgba(255,255,255,.78); font: 400 11px/1.45 Inter, system-ui, sans-serif; }
+    .run-step-deps { margin: 4px 0 0; }
+    .step-errors { margin: 6px 0 0; padding-left: 16px; color: rgba(255,255,255,.8); font: 400 11px/1.45 Inter, system-ui, sans-serif; }
+    .run-step-details { margin-top: 6px; }
+    .run-step-details summary { color: rgba(255,255,255,.5); font: 500 10px/1.4 Inter, system-ui, sans-serif; cursor: pointer; }
+    .run-step-details pre { max-height: 180px; margin: 6px 0 0; padding: 7px 9px; overflow: auto; border: 1px solid rgba(255,255,255,.1); border-radius: 8px; background: rgba(0,0,0,.35); color: rgba(255,255,255,.68); font: 400 10px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .run-section-label { display: block; margin-bottom: 5px; color: rgba(255,255,255,.46); font: 600 9px/1.2 Inter, system-ui, sans-serif; letter-spacing: .12em; }
+    .run-files, .run-docs, .run-errors { margin-top: 2px; }
+    .run-docs ul, .run-errors ul { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; color: rgba(255,255,255,.76); font: 400 11px/1.45 Inter, system-ui, sans-serif; }
+    .run-docs li strong { color: rgba(255,255,255,.9); }
+    .run-errors li { color: rgba(255,214,208,.9); }
+    .run-errors[data-run-errors="true"] { margin-top: 4px; }
   </style>
 </head>
 <body style="background:#000;color:#fff">
@@ -205,6 +251,18 @@
     <p class="panel-footnote">trinity.ai</p>
   </aside>
   <div class="attachment-list" id="attachment-list" aria-live="polite"></div>
+  <div class="run-controls" role="group" aria-label="Run options">
+    <label class="run-control"><span>MODE</span>
+      <select id="run-mode" aria-label="Mode" title="Run mode">
+        <option value="inspect">Inspect</option>
+      </select>
+    </label>
+    <label class="run-control"><span>ENGINE</span>
+      <select id="run-engine" aria-label="Engine" title="Explicit engine, or Auto (router)">
+        <option value="">Auto (router)</option>
+      </select>
+    </label>
+  </div>
   <form class="chat-dock" aria-label="Send a message" autocomplete="off">
     <div class="mascot-motion" id="mascot-motion" data-state="idle" aria-hidden="true">
       <div class="mascot-character">

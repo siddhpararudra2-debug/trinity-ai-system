@@ -3,9 +3,10 @@
 The standalone interface from
 `https://github.com/siddhpararudra2-debug/trinityfrontend.git` is now the front
 door of `trinity-ai-system`. Its markup, CSS, fonts, colors, animations, video
-backdrop, mascot, history and settings behavior are unchanged. The only visual
-addition is a **Workspace** block in the settings panel with the three links the
-product needs. Every reply is produced by the real planner/engine path.
+backdrop, history and settings behavior are unchanged. Product additions are
+the **Workspace** block in the settings panel with the three links the product
+needs and the Mode/Engine run controls above the composer. Every reply is
+produced by the real `/api/run` backend path.
 
 ## Serving model
 
@@ -27,7 +28,7 @@ The Next.js app keeps `basePath: "/app"`, so every page, font and `_next`
 asset resolves under the mount. There is one origin in development, in E2E and
 in the packaged bundle, so `fetch("/api/...")` needs no CORS configuration.
 
-## Backend flow (no second router)
+## Backend flow (`POST /api/run`)
 
 The single API base constant is `API_BASE` in `chatbot.ui.ts`:
 
@@ -38,77 +39,85 @@ const API_BASE = (
 ```
 
 It defaults to same-origin `/api` and can be overridden before the module runs.
-The fake `makeReply`/`setTimeout` responses were removed; all four request
-shapes use the existing backend:
+The fake `makeReply`/`setTimeout` responses were removed; every prompt uses the
+unified backend endpoint:
 
-1. **Plan** — `POST /api/intelligence/stream-plan` with `{ "text": "..." }`.
-   The client parses the SSE `data:` frames and keeps the `final` frame.
-   - With no model endpoint configured, the backend answers with
-     `fallback: "deterministic_router"`, the already-executed `job` envelope
-     and a one-node plan. The UI renders that envelope directly; it does not
-     re-plan or call a second router.
-   - With a model configured, `final.plan.nodes` is the validated executable
-     plan. The UI sends exactly those nodes to
-     `POST /api/workflows/execute`, then polls
-     `GET /api/jobs/{job_id}`.
-   - SSE `{ "type": "error", "message": {...} }` frames and non-2xx responses
-     become the same bubble error shape as HTTP failures.
+1. **Run** — `POST /api/run` with `{ "prompt": "...", "mode": "inspect" }` and an
+   optional `engine` when one is picked in the `Engine` dropdown. `Mode` only
+   offers `inspect`. `Engine` defaults to `Auto (router)` (omitted from the body,
+   so the deterministic router chooses); the dropdown is populated from
+   `GET /api/engines` plus `literature`.
+   - The response is one `RunResponse` envelope: `success`, `answer`, `steps`,
+     `files`, `calculations`, `docs` and `errors`. No SSE stream, workflow call
+     or job poll is used by this UI.
+   - The response is validated only for shape (object with a `steps` array) and
+     rendered from the fields the backend returned.
 
-2. **Execute** — model plans go through `POST /api/workflows/execute`. The
-   response's node list supplies job ids, artifacts and errors.
+2. **Steps** — each entry in `steps[]` carries the engine's real output:
+   `id`, `engine`, `operation`, `depends_on`, `status`
+   (`queued`/`completed`/`failed`), `job_id`, `parameters`, `result`,
+   `artifacts`, `validation` and `errors`. A dependency failure leaves
+   downstream steps `queued` (`blocked_by_upstream`); the UI shows that status
+   instead of pretending they ran.
 
-3. **Job status** — `GET /api/jobs/{job_id}` is polled with a 400 ms initial
-   delay, ×1.5 backoff, 2 s cap and a 120 s overall deadline. A terminal
-   `completed`/`failed` response ends the poll.
+3. **Answer** — `answer` is the backend's deterministic summary built from the
+   step results. The bubble text above the result block lists each step with its
+   real summary (for example `cad_generate: Quadcopter Frame · 108 triangles`).
 
-   **Honest limitation:** job execution in this backend is synchronous.
-   `/api/intelligence/stream-plan` runs the deterministic tool before it emits
-   the final frame, and `/api/workflows/execute` runs all nodes before it
-   responds, so the job is already terminal when the first poll happens. The
-   poll is a real read of the persisted job and it confirms the terminal state,
-   but it is not an asynchronous compute wait. The UI keeps the mascot in its
-   `working` state and shows the typing row for the whole request.
+4. **Overall failure** — HTTP 200 with `success: false` (for example a failed
+   verification step) is not a transport/validation error bubble. It renders a
+   `COMPLETED WITH FAILURES` chip and the failed step status, errors and
+   details. An HTTP 4xx/5xx remains a `data-error="true"` bubble with
+   `.error-code`, message and optional details.
 
-4. **Errors** — HTTP error bodies are read in every shape the backend emits:
+5. **Errors** — HTTP error bodies are read in every shape the backend emits:
    `{ "errors": [...] }`, `{ "detail": { "code", "message", "details" } }`,
-   `{ "detail": "..." }`, FastAPI's validation `detail` array, and SSE error
-   frames. The bubble shows `code`, the backend message and optional details.
-   Timeouts show "Trinity took too long to respond. Please try again.";
-   network failures show "Couldn't reach Trinity. Check your connection and
-   try again." No raw exception text is substituted for those two cases.
+   `{ "detail": "..." }`, and FastAPI's validation `detail` array. The bubble
+   shows `code`, the backend message and optional details. Timeouts show
+   "Trinity took too long to respond. Please try again."; network failures show
+   "Couldn't reach Trinity. Check your connection and try again." No raw
+   exception text is substituted for those two cases.
 
-5. **Artifacts** — every returned `artifact_id` becomes an
-   `.artifact-link` pointing at `GET /api/artifacts/{artifact_id}`. The
-   response is the existing download response with an attachment filename, so
-   the browser saves the real STL/GLB/JSON/Gerber/source file.
+6. **Artifacts** — every returned `files[]` entry becomes an `.artifact-link`
+   pointing at `GET /api/artifacts/{artifact_id}`. The response is the existing
+   download response with an attachment filename, so the browser saves the real
+   STL/GLB/JSON/Gerber/source file. `docs[]` entries render by kind
+   (`research_hit`, `literature_answer`, `literature_source`,
+   `document_parse`).
 
 ## Result rendering
 
-Each successful assistant message renders a `.result-block` containing:
+Each HTTP 200 assistant message renders a `.result-block` containing:
 
-- a validation chip when the envelope has `validation.status`
-  (`VALIDATED`/`VERIFIED` green, `FAILED` red, other statuses neutral);
-- the text summary from `result.summary`, `result.answer`, `result.message`,
-  a CAD type/triangle summary, or a PCB component count — all read from the
-  engine result, never invented;
-- artifact download links;
-- an **Unverified data** badge when the resolved data status is not
-  `VERIFIED`.
+- a single `.result-chip[data-validation-status]` for the primary validation
+  (the first step in `steps[]` that returned a validation verdict);
+- an **Unverified data** badge when the resolved data status is not `VERIFIED`;
+- the deterministic per-step bubble text plus a `.run-result` block with:
+  - the overall run status and route (`engine.operation · template · mode`);
+  - `answer` (`[data-testid="run-answer"]`);
+  - every step (`[data-testid="run-step-<id>"]`) with its status, validation,
+    one-line summary, dependencies, errors and expandable parameters/result JSON;
+  - download links from `run.files` only (`.artifact-link[data-artifact-type]`);
+  - `docs` entries (`[data-doc-kind]`), top-level errors (`[data-run-errors]`)
+    and expandable calculations.
 
 Data status resolution order:
 
-1. `envelope.data_status`
-2. `envelope.result.data_status`
-3. `job.result.data_status`
-4. for `pcb`, `firmware` and `parts` results only, the `X-Data-Status`
-   response header or first row of `GET /api/parts` (the verified-data
-   catalog).
+1. `step.result.data_status` on any step;
+2. when any step (or the routed engine) is `pcb`, `firmware` or `parts`, the
+   `X-Data-Status` response header or first row of `GET /api/parts` (the
+   verified-data catalog).
 
 CAD-only results that quote no catalog data get **no** badge, because there is
-no catalog claim to qualify. PCB/firmware results that cite placeholder
-catalog rows show `Unverified data` with
+no catalog claim to qualify. PCB/firmware results that cite placeholder catalog
+rows show `Unverified data` with
 `data-badge[data-data-status="UNVERIFIED_PLACEHOLDER"]`. Placeholder data is
 never silently presented as verified.
+
+The Mode and Engine controls sit above the composer (`.run-controls`) and are
+not stored in chat history; each saved assistant message persists its own `run`
+envelope. Legacy saved messages without `run` still render their stored
+`artifacts` and `validation`.
 
 ## Attachments
 
@@ -176,11 +185,12 @@ node chat-ui/tools/capture.mjs --url http://127.0.0.1:3101 --out chat-ui/integra
 python chat-ui/tools/compare.py
 ```
 
-New elements are limited to the result block (chips, badge, artifact links,
-error code/details), attachment chips, and the Workspace links. They are
-styled only with new selectors appended to `chatbot.ui.html`; a diff against
-the upstream file is **26 insertions, 0 deletions** — no existing CSS rule,
-markup node or script line was changed.
+The captures above predate the run controls and per-step result block added
+for `/api/run`; they remain the historical baseline comparison for the original
+integration pass. The new elements are limited to the result block (run steps,
+chips, badge, artifact links, error code/details), attachment chips, run
+controls, and the Workspace links. They are styled with new selectors appended
+to `chatbot.ui.html`; no existing CSS rule was rewritten.
 
 ## Build and verification
 

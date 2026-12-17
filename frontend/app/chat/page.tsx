@@ -4,18 +4,21 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import './chat.css';
 import {
-  executeRequirement,
   generateCad,
   getArtifactUrl,
   getCadCatalog,
   getCadOutputs,
+  getEngines,
+  runPrompt,
   TrinityApiError,
   type CadOutputSpec,
   type CadPart,
   type ParseSummary,
+  type RunResponse,
   type TrinityResult,
 } from '@/lib/api/trinity';
 import BackendStatus from '@/components/trinity/BackendStatus';
+import RunResultView from '@/components/trinity/RunResultView';
 
 type Message = {
   id: number;
@@ -25,6 +28,7 @@ type Message = {
   result?: TrinityResult;
   parse?: ParseSummary;
   part?: CadPart;
+  run?: RunResponse;
   suggestions?: string[];
   examples?: string[];
 };
@@ -255,6 +259,9 @@ export default function ChatPage() {
   const [outputs, setOutputs] = useState<string[]>(['stl', 'glb', 'json']);
   const [outputSpecs, setOutputSpecs] = useState<Record<string, CadOutputSpec>>({});
   const [formError, setFormError] = useState<{ message: string; suggestions: string[]; examples: string[] } | null>(null);
+  const [runMode, setRunMode] = useState('inspect');
+  const [runEngine, setRunEngine] = useState('');
+  const [runEngines, setRunEngines] = useState<string[]>([]);
   const historyRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -307,6 +314,17 @@ export default function ChatPage() {
       cancelAnimationFrame(r1);
       cancelAnimationFrame(r2);
     };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    void getEngines().then((engines) => {
+      if (!alive) return;
+      const names = (engines ?? []).map((engine) => engine.name).filter(Boolean);
+      if (!names.includes('literature')) names.push('literature');
+      setRunEngines(names);
+    });
+    return () => { alive = false; };
   }, []);
 
   useEffect(() => {
@@ -392,7 +410,14 @@ export default function ChatPage() {
     setInputValue('');
     setIsLoading(true);
     try {
-      appendResult(await executeRequirement(text));
+      const run = await runPrompt(text, { mode: runMode, engine: runEngine || undefined });
+      setMessages((prev) => [...prev, {
+        id: Date.now(),
+        role: 'bot',
+        delay: '0s',
+        content: <RunResultView run={run} />,
+        run,
+      }]);
     } catch (error: unknown) {
       addFailure(error);
     } finally {
@@ -554,6 +579,23 @@ export default function ChatPage() {
 
               {mode === 'prompt' ? (
                 <>
+                  <div className="run-options" role="group" aria-label="Run options">
+                    <label className="run-option">
+                      <span>MODE</span>
+                      <select aria-label="Mode" title="Run mode" value={runMode} onChange={(e) => setRunMode(e.target.value)}>
+                        <option value="inspect">Inspect</option>
+                      </select>
+                    </label>
+                    <label className="run-option">
+                      <span>ENGINE</span>
+                      <select aria-label="Engine" title="Explicit engine, or Auto (router)" value={runEngine} onChange={(e) => setRunEngine(e.target.value)}>
+                        <option value="">Auto (router)</option>
+                        {runEngines.map((engine) => (
+                          <option key={engine} value={engine}>{engine}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
                   <form className="chat-input-wrapper" onSubmit={handleSubmit}>
                     <input
                       ref={inputRef}

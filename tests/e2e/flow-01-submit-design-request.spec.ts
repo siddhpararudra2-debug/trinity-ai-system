@@ -19,7 +19,7 @@ test.describe('Flow 1 — submit a design request', { tag: NATIVE_MODE ? undefin
     test.setTimeout(90_000);
     await fillText(page, 'requirement-input', 'Create a 50 mm quadcopter frame');
 
-    const response = waitForPost(page, '/api/requirements/execute');
+    const response = waitForPost(page, '/api/run');
     await page.getByTestId('generate-requirement').click();
     const resolved = await response;
     expect(resolved.ok()).toBeTruthy();
@@ -39,7 +39,7 @@ test.describe('Flow 1 — submit a design request', { tag: NATIVE_MODE ? undefin
     test.setTimeout(90_000);
     await fillText(page, 'requirement-input', 'make me a sandwich');
 
-    const response = waitForPost(page, '/api/requirements/execute');
+    const response = waitForPost(page, '/api/run');
     await page.getByTestId('generate-requirement').click();
     const resolved = await response;
     expect(resolved.status()).toBe(422);

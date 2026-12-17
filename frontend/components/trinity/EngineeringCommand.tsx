@@ -1,12 +1,37 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { executeRequirement, STAGE_LABELS, type ExecutionStage, type TrinityResult } from '@/lib/api/trinity';
+import {
+  getEngines,
+  runPrompt,
+  STAGE_LABELS,
+  type ExecutionStage,
+  type RunResponse,
+  type TrinityResult,
+} from '@/lib/api/trinity';
 
 type Props = {
   onResult: (result: TrinityResult | null, error: string | null) => void;
   onStageChange?: (stage: ExecutionStage) => void;
+  onRun?: (run: RunResponse | null) => void;
 };
+
+function adaptRunResult(run: RunResponse): TrinityResult | null {
+  const completed = run.steps.filter((step) => step.status === 'completed');
+  const primary = completed.find((step) => step.engine === 'cad') ?? completed[0] ?? null;
+  if (!primary) return null;
+  const validation = primary.validation ?? run.steps.find((step) => step.validation)?.validation ?? null;
+  return {
+    success: true,
+    engine: primary.engine,
+    operation: primary.operation,
+    result: primary.result as TrinityResult['result'],
+    artifacts: run.files.length ? run.files : primary.artifacts,
+    validation,
+    errors: [],
+    job_id: primary.job_id || run.steps.find((step) => step.job_id)?.job_id || '',
+  };
+}
 
 const EXAMPLES = [
   'Create a 50 mm quadcopter frame',
@@ -16,10 +41,13 @@ const EXAMPLES = [
 
 const STAGES: ExecutionStage[] = ['analyzing', 'building', 'validating'];
 
-export default function EngineeringCommand({ onResult, onStageChange }: Props) {
+export default function EngineeringCommand({ onResult, onStageChange, onRun }: Props) {
   const [text, setText] = useState('Create a 50 mm quadcopter frame');
   const [stage, setStage] = useState<ExecutionStage>('idle');
   const [busy, setBusy] = useState(false);
+  const [runMode, setRunMode] = useState('inspect');
+  const [runEngine, setRunEngine] = useState('');
+  const [engines, setEngines] = useState<string[]>([]);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -38,10 +66,22 @@ export default function EngineeringCommand({ onResult, onStageChange }: Props) {
     };
   }, []);
 
+  useEffect(() => {
+    let alive = true;
+    void getEngines().then((list) => {
+      if (!alive) return;
+      const names = (list ?? []).map((engine) => engine.name).filter(Boolean);
+      if (!names.includes('literature')) names.push('literature');
+      setEngines(names);
+    });
+    return () => { alive = false; };
+  }, []);
+
   async function run() {
     if (!text.trim() || busy) return;
     setBusy(true);
     onResult(null, null);
+    onRun?.(null);
     setStaged('analyzing');
 
     // Simulate staged UI while awaiting single fetch
@@ -56,10 +96,12 @@ export default function EngineeringCommand({ onResult, onStageChange }: Props) {
     timerRef.current = setTimeout(tick, 520);
 
     try {
-      const result = await executeRequirement(text.trim());
+      const run = await runPrompt(text.trim(), { mode: runMode, engine: runEngine || undefined });
       if (timerRef.current) clearTimeout(timerRef.current);
       setStaged('complete');
+      const result = adaptRunResult(run);
       onResult(result, null);
+      onRun?.(run);
       // keep complete briefly then idle
       setTimeout(() => setStaged('idle'), 2400);
     } catch (e) {
@@ -129,6 +171,38 @@ export default function EngineeringCommand({ onResult, onStageChange }: Props) {
                   {ex}
                 </button>
               ))}
+            </div>
+
+            <div className="command-run-options" role="group" aria-label="Run options">
+              <label className="command-run-option">
+                <span>MODE</span>
+                <select
+                  data-testid="mode-select"
+                  aria-label="Mode"
+                  title="Run mode"
+                  value={runMode}
+                  onChange={(e) => setRunMode(e.target.value)}
+                  disabled={busy}
+                >
+                  <option value="inspect">Inspect</option>
+                </select>
+              </label>
+              <label className="command-run-option">
+                <span>ENGINE</span>
+                <select
+                  data-testid="engine-select"
+                  aria-label="Engine"
+                  title="Explicit engine, or Auto (router)"
+                  value={runEngine}
+                  onChange={(e) => setRunEngine(e.target.value)}
+                  disabled={busy}
+                >
+                  <option value="">Auto (router)</option>
+                  {engines.map((engine) => (
+                    <option key={engine} value={engine}>{engine}</option>
+                  ))}
+                </select>
+              </label>
             </div>
 
             <div className="stages-bar" aria-hidden="true">

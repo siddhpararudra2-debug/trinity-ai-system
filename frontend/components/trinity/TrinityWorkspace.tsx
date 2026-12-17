@@ -1,8 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import type { ExecutionStage, TrinityResult } from '@/lib/api/trinity';
+import type { ExecutionStage, RunResponse, TrinityResult } from '@/lib/api/trinity';
 import EngineeringCommand from './EngineeringCommand';
+import RunStepsPanel from './RunStepsPanel';
 import SpecificationPanel from './SpecificationPanel';
 import GeometryViewer from './GeometryViewer';
 import ValidationPanel from './ValidationPanel';
@@ -40,6 +41,7 @@ export default function TrinityWorkspace() {
   const [result, setResult] = useState<TrinityResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stage, setStage] = useState<ExecutionStage>('idle');
+  const [run, setRun] = useState<RunResponse | null>(null);
   const [dagNodes, setDagNodes] = useState<WorkflowNodeSpec[]>(DEFAULT_DAG);
 
   const handleResult = (r: TrinityResult | null, e: string | null) => {
@@ -49,7 +51,7 @@ export default function TrinityWorkspace() {
 
   return (
     <>
-      <EngineeringCommand onResult={handleResult} onStageChange={setStage} />
+      <EngineeringCommand onResult={handleResult} onStageChange={setStage} onRun={setRun} />
 
       <div className="app-scroll">
         {/* LIVE RESULT — spec | viewer | validation */}
@@ -83,6 +85,8 @@ export default function TrinityWorkspace() {
         </section>
 
         <ArtifactPanel result={result} error={error} />
+
+        <RunStepsPanel run={run} />
 
         <section className="container" style={{ paddingBottom: 48 }}>
           <DagRunPanel nodes={dagNodes} onNodesChange={setDagNodes} />

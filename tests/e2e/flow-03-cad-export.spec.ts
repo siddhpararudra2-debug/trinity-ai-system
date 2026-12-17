@@ -18,7 +18,7 @@ test.describe('Flow 3 — CAD result and export', { tag: NATIVE_MODE ? undefined
     test.setTimeout(90_000);
     await fillText(page, 'requirement-input', 'Create a 50 mm quadcopter frame');
 
-    const response = waitForPost(page, '/api/requirements/execute');
+    const response = waitForPost(page, '/api/run');
     await page.getByTestId('generate-requirement').click();
     expect((await response).ok()).toBeTruthy();
 
@@ -52,7 +52,7 @@ test.describe('Flow 3 — CAD result and export', { tag: NATIVE_MODE ? undefined
     test.setTimeout(90_000);
     await fillText(page, 'requirement-input', 'Create a 0 mm quadcopter frame');
 
-    const response = waitForPost(page, '/api/requirements/execute');
+    const response = waitForPost(page, '/api/run');
     await page.getByTestId('generate-requirement').click();
     expect((await response).status()).toBe(422);
 
