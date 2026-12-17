@@ -16,16 +16,25 @@ _DESIGN_ENGINES = frozenset({"cad", "pcb"})
 
 _DEFAULT_PCB_COMPONENTS = [{"part": "esp32"}, {"part": "regulator"}]
 
+# Datasheet entries keyed by part type, used by VerificationEngine._definition_for()
+# when part_definitions are supplied. Values taken from the repo (parts.json
+# bom_package / PCB footprint definitions). Omitted values are intentional:
+# the verification report will note which checks could not be run.
+_PART_DEFINITIONS: dict[str, Any] = {
+    "esp32": {
+        "datasheet": {
+            "package": "breakout",  # parts.json p-mcu-001 bom_package
+        }
+    },
+    "regulator": {
+        "datasheet": {
+            "package": "TO-220",  # parts.json p-power-002 bom_package (7805 regulator)
+        }
+    },
+}
 
-def _step(
-    step_id: str,
-    engine: str,
-    operation: str,
-    parameters: dict[str, Any],
-    *,
-    depends_on: list[str] | None = None,
-    status: str = "pending",
-) -> dict[str, Any]:
+
+def _step(step_id, engine, operation, parameters, *, depends_on=None, status="pending"):
     return {
         "id": step_id,
         "engine": engine,
@@ -36,7 +45,7 @@ def _step(
     }
 
 
-def _routed_call(routed: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
+def _routed_call(routed):
     engine = str(routed.get("engine") or "").strip().lower()
     params = routed.get("params") or {}
     operation = str(params.get("operation") or "").strip()
@@ -44,12 +53,13 @@ def _routed_call(routed: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
     return engine, operation, parameters
 
 
-def _design_template(routed: dict[str, Any]) -> list[dict[str, Any]]:
+def _design_template(routed):
     """Fixed CAD -> PCB -> firmware -> verify template.
 
     The routed engine decides where the template starts; the remaining steps
     are fixed. Output threading is real: the verification step consumes the
-    PCB components the PCB step produced.
+    PCB components the PCB step produced, and includes part_definitions
+    so the verification engine can find datasheet data.
     """
     engine, operation, parameters = _routed_call(routed)
     steps: list[dict[str, Any]] = []
@@ -117,6 +127,9 @@ def _design_template(routed: dict[str, Any]) -> list[dict[str, Any]]:
                 # Real output threading: verify the components the PCB step
                 # actually placed instead of fabricating a component list.
                 "components": "{node:pcb_generate}.result.components",
+                # Supply part_definitions so the verification engine can
+                # resolve datasheet data for the parts the PCB places.
+                "part_definitions": _PART_DEFINITIONS,
             },
             depends_on=["firmware_generate"],
         )
@@ -124,13 +137,13 @@ def _design_template(routed: dict[str, Any]) -> list[dict[str, Any]]:
     return steps
 
 
-def _single_engine_template(routed: dict[str, Any]) -> list[dict[str, Any]]:
+def _single_engine_template(routed):
     engine, operation, parameters = _routed_call(routed)
     step_id = f"{engine}_{operation}" if engine and operation else "step_1"
     return [_step(step_id, engine, operation, parameters)]
 
 
-def plan_workflow(routed: dict[str, Any]) -> dict[str, Any]:
+def plan_workflow(routed):
     """Return a deterministic workflow plan with steps and status.
 
     The planner is rule-based: it selects a fixed template from the routed
