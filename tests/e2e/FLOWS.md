@@ -12,8 +12,8 @@ seven-flow scope of this suite.
 
 | # | Flow | Where it lives | Spec | Status |
 |---|------|----------------|------|--------|
-| 1 | Submit a design request | `/` → requirement bar → `POST /api/requirements/execute` → `SpecificationPanel`, `ValidationPanel` | `flow-01-submit-design-request.spec.ts` | Present |
-| 2 | Router + planner produce a visible plan | `/` → DAG panel → PLAN → `POST /api/intelligence/stream-plan` | `flow-02-planner.spec.ts` | Present |
+| 1 | Submit a design request | `/` → requirement bar → `POST /api/run` → `SpecificationPanel`, `ValidationPanel` | `flow-01-submit-design-request.spec.ts` | Present |
+| 2 | Router + planner produce a visible plan | `/` → DAG panel → PLAN → (deterministic router; no model endpoint configured) | `flow-02-planner.spec.ts` | Present |
 | 3 | CAD result shown and exportable | `/` → live result → `GeometryViewer` + artifact downloads (`stl`, `glb`, `json`) | `flow-03-cad-export.spec.ts` | Present |
 | 4 | PCB result shown and Gerber export works | `/` → `PCB · BOARD + VALIDATE + EXPORT` → `POST /api/execute` (`pcb/generate`, `add_net`, `validate`, `export`) | `flow-04-pcb-gerber.spec.ts` | Present. The backend already wrote the Gerber/drill set, but the panel pinned only `kicad_pcb`; the panel now also renders the Gerber/drill artifacts with download links. |
 | 5 | Firmware result shown and source export works | `/` → `FIRMWARE · PIPELINE` → `create`, `select_mcu`, `configure_peripheral`, `generate`, `validate` | `flow-05-firmware-export.spec.ts` | Present |

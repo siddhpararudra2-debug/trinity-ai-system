@@ -900,7 +900,22 @@ class NativeBridgeEngine(BaseEngine):
         own — it has no database to resolve one against. Resolving here keeps
         that refusal intact for anyone calling the binary directly, while
         letting the HTTP surface speak in artifact ids.
+
+        For firmware operations the pipeline threads a ``project`` dict from
+        step to step (create → select_mcu → configure → generate → validate).
+        This method passes the project through so the native C++ firmware
+        engine can find it.
         """
+        # --- Firmware project threading ---
+        if self.name == "firmware" and "project" in parameters:
+            # Preserve the project object across step calls; the native C++
+            # firmware engine expects a "project" key in parameters for every
+            # operation except ``create`` (which initialises a fresh project).
+            proj = parameters["project"]
+            out = dict(parameters)
+            out["project"] = proj
+            return out
+
         artifact_id = parameters.get("artifact_id")
         if not isinstance(artifact_id, str) or parameters.get("path"):
             return parameters
