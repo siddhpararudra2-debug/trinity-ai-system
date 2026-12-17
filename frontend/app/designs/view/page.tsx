@@ -39,7 +39,9 @@ function checkTone(status: CheckStatus) {
 }
 
 export default function DesignRecordPage() {
-  const [recordId, setRecordId] = useState('g8_reference');
+  // No hardcoded default id; when empty the page shows an empty state
+  // with actions to pick a saved project or build from engines.
+  const [recordId, setRecordId] = useState('');
   const [record, setRecord] = useState<DesignRecord | null>(null);
   const [recordDraft, setRecordDraft] = useState('');
   const [report, setReport] = useState<Report | null>(null);
@@ -88,8 +90,25 @@ export default function DesignRecordPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function saveEditedRecord() {
-    if (busy || !recordId.trim()) return;
+  // Show empty state when there is no record id.
+  if (!recordId.trim()) {
+    return (
+      <main ref={pageRef} className="section-sm" data-testid="design-record-page">
+        <div className="container" style={{ display: 'grid', gap: 24 }}>
+          <header>
+            <p className="eyebrow">Design record</p>
+            <h1>From real engine output to a verified report</h1>
+            <p className="lede">
+              No saved record found. You can <a href="/app/projects">pick a saved project</a>,
+              or <button className="btn-generate" data-testid="build-from-engines-empty" disabled={busy} onClick={() => void buildFromEngines()}>
+                BUILD FROM ENGINES
+              </button> to create a new design from CAD + PCB + firmware engine results.
+            </p>
+          </header>
+        </div>
+      </main>
+    );
+  }
     setBusy(true);
     setError(null);
     setMessage(null);
@@ -133,33 +152,28 @@ export default function DesignRecordPage() {
         name: id,
         mcu: 'ESP32-WROOM-32',
       });
-      const firmwareProject =
+      // The native bridge _resolve_inputs threads ``project`` across firmware steps
+      // (create → select_mcu → configure → generate → validate).  Extract the project
+      // from the create result and pass it through every subsequent firmware operation.
+      let project =
         (firmwareCreate.result as Record<string, unknown> | undefined)?.project ??
-        null;
-      let project = firmwareProject;
-      if (project) {
-        const firmwareSelected: TrinityResult = await executeEngine('firmware', 'select_mcu', {
-          project,
-          mcu: 'ESP32-WROOM-32',
-        });
-        project =
-          (firmwareSelected.result as Record<string, unknown> | undefined)?.project ??
-          project;
-      }
-      const firmwareGenerated: TrinityResult = await executeEngine('firmware', 'generate', project
-        ? {
-            project,
-            mcu: 'ESP32-WROOM-32',
-            project_id: id,
-            features: [],
-            pins: [],
-          }
-        : {
-            mcu: 'ESP32-WROOM-32',
-            project_id: id,
-            features: [],
-            pins: [],
-          });
+        {};
+
+      const firmwareSelected: TrinityResult = await executeEngine('firmware', 'select_mcu', {
+        project,
+        mcu: 'ESP32-WROOM-32',
+      });
+      project =
+        (firmwareSelected.result as Record<string, unknown> | undefined)?.project ??
+        project;
+
+      const firmwareGenerated: TrinityResult = await executeEngine('firmware', 'generate', {
+        project,
+        mcu: 'ESP32-WROOM-32',
+        project_id: id,
+        features: [],
+        pins: [],
+      });
       const jobs = [cad, pcb, firmwareCreate, firmwareGenerated];
       const built = await readJson(await fetch(`${API}/projects/from-engine-results`, {
         method: 'POST',
