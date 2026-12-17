@@ -1,4 +1,4 @@
-import { goto, sleep } from '../lib.mjs';
+import { goto, sleep, waitUntil } from '../lib.mjs';
 
 /**
  * The engine registry as the UI presents it.
@@ -16,7 +16,11 @@ export const name = 'registry';
 export async function run({ cdp, check, WEB }) {
   // --- /systems strip
   await goto(cdp, `${WEB}/systems`);
-  await sleep(3500);
+  await waitUntil(
+    async () => cdp.eval(`Boolean(document.querySelector('.engine-strip-grid'))`),
+    Boolean,
+    10000,
+  );
 
   const strip = await cdp.eval(`(() => {
     const el = document.querySelector('.engine-strip-grid');
@@ -42,7 +46,11 @@ export async function run({ cdp, check, WEB }) {
 
   // --- /services grid
   await goto(cdp, `${WEB}/services`);
-  await sleep(3500);
+  await waitUntil(
+    async () => cdp.eval(`document.querySelectorAll('.ws-panel').length`),
+    (count) => Number(count) >= 6,
+    10000,
+  );
 
   const cards = await cdp.eval(`[...document.querySelectorAll('.ws-panel')]
     .map(p => {

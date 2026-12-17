@@ -35,7 +35,10 @@ const lastBot = (cdp) =>
   })()`);
 
 export async function run({ cdp, check, WEB }) {
-  await goto(cdp, `${WEB}/chat`);
+  // The launcher keeps the standalone chat UI at / and the newer workspace
+  // at /app. This suite asserts the standalone chat contract.
+  const chatUrl = process.env.E2E_CHAT_URL ?? `${WEB}/chat`;
+  await goto(cdp, chatUrl);
   await sleep(1500);
 
   const before = await botCount(cdp);

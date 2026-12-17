@@ -178,6 +178,7 @@ jobs:
           # The launcher serves the Next workspace under /app; / remains the
           # standalone chat UI and does not contain the workspace panels.
           E2E_WEB_URL: http://127.0.0.1:8000/app
+          E2E_CHAT_URL: http://127.0.0.1:8000/
         run: |
           $failed = $true
           for ($attempt = 1; $attempt -le 2; $attempt++) {
