@@ -640,7 +640,7 @@ _DEFAULT_OPERATION: dict[str, str] = {
     "literature": "query",
 }
 
-_SUPPORTED_MODES = {"inspect"}
+_SUPPORTED_MODES = {"inspect", "fix", "explain"}
 
 
 def _normalize_mode(mode: str | None) -> str:
