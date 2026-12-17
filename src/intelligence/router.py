@@ -552,7 +552,13 @@ def _extract_firmware_create(text: str) -> dict | None:
             )
     parameters: dict[str, Any] = {"name": re.sub(r"\W+", "_", project)}
     if mcu:
-        parameters["mcu"] = mcu.group(0).upper()
+        # The firmware engine's MCU database has no bare "ESP32" entry; the
+        # ESP32-WROOM-32 module is the concrete part it supports. Other
+        # matches stay uppercased and are rejected honestly by the engine.
+        matched = mcu.group(0).lower()
+        parameters["mcu"] = (
+            "ESP32-WROOM-32" if matched == "esp32" else mcu.group(0).upper()
+        )
     return {
         "domain": "firmware",
         "operation": "create",
