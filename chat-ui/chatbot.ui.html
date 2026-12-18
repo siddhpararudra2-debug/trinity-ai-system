@@ -156,15 +156,19 @@
     .workspace-link { display: flex; align-items: center; min-height: 41px; padding: 0 13px; border: 1px solid rgba(255,255,255,.18); border-radius: 10px; background: rgba(255,255,255,.06); color: rgba(255,255,255,.8); font: 400 12px/1 Inter, system-ui, sans-serif; text-decoration: none; transition: background .2s ease, border-color .2s ease; }
     .workspace-link:hover { background: rgba(255,255,255,.14); border-color: rgba(255,255,255,.38); }
 
-    /* Run controls: mode (Inspect) and explicit engine selection. */
+    /* Run controls: mode (Inspect/Fix/Explain), record target, confirm and engine. */
     body.chat-active .conversation { bottom: 162px; }
     .attachment-list { bottom: max(158px, calc(env(safe-area-inset-bottom) + 154px)); }
-    .run-controls { position: fixed; z-index: 3; left: 50%; bottom: max(112px, calc(env(safe-area-inset-bottom) + 112px)); transform: translateX(-50%); width: min(680px, calc(100vw - 48px)); display: flex; align-items: center; justify-content: flex-end; gap: 8px; pointer-events: none; }
+    .run-controls { position: fixed; z-index: 3; left: 50%; bottom: max(112px, calc(env(safe-area-inset-bottom) + 112px)); transform: translateX(-50%); width: min(680px, calc(100vw - 48px)); display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; pointer-events: none; }
     .run-control { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid rgba(255,255,255,.16); border-radius: 10px; background: rgba(5,5,7,.42); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); pointer-events: auto; }
     .run-control > span { color: rgba(255,255,255,.48); font: 600 9px/1 Inter, system-ui, sans-serif; letter-spacing: .14em; }
     .run-control select { max-width: 150px; height: 26px; padding: 0 8px; border: 1px solid rgba(255,255,255,.16); border-radius: 7px; outline: none; background: rgba(255,255,255,.06); color: rgba(255,255,255,.9); font: 500 11px/1 Inter, system-ui, sans-serif; cursor: pointer; color-scheme: dark; }
     .run-control select:focus-visible { border-color: rgba(255,255,255,.46); box-shadow: 0 0 0 2px rgba(255,255,255,.12); }
     .run-control select option { background: #111; color: #fff; }
+    .run-control input[type="text"] { width: 112px; height: 26px; padding: 0 8px; border: 1px solid rgba(255,255,255,.16); border-radius: 7px; outline: none; background: rgba(255,255,255,.06); color: rgba(255,255,255,.9); font: 500 11px/1 Inter, system-ui, sans-serif; }
+    .run-control input[type="text"]::placeholder { color: rgba(255,255,255,.4); }
+    .run-control input[type="text"]:focus-visible { border-color: rgba(255,255,255,.46); box-shadow: 0 0 0 2px rgba(255,255,255,.12); }
+    .run-control input[type="checkbox"] { width: 15px; height: 15px; margin: 0; accent-color: #d98c4e; cursor: pointer; }
     @media (max-width: 560px) {
       body.chat-active .conversation { bottom: 136px; }
       .attachment-list { bottom: max(130px, calc(env(safe-area-inset-bottom) + 130px)); }
@@ -172,6 +176,7 @@
       .run-control { padding: 3px 6px; gap: 4px; }
       .run-control > span { font-size: 8px; }
       .run-control select { max-width: 116px; height: 24px; font-size: 10px; }
+      .run-control input[type="text"] { width: 84px; height: 24px; font-size: 10px; }
     }
 
     /* Run result rendering from POST /api/run. */
@@ -255,7 +260,15 @@
     <label class="run-control"><span>MODE</span>
       <select id="run-mode" aria-label="Mode" title="Run mode">
         <option value="inspect">Inspect</option>
+        <option value="fix">Fix</option>
+        <option value="explain">Explain</option>
       </select>
+    </label>
+    <label class="run-control"><span>RECORD</span>
+      <input id="run-record-id" type="text" aria-label="Design record ID" title="Stored design record id (required for Fix and Explain)" placeholder="record_id" maxlength="64" autocomplete="off" spellcheck="false">
+    </label>
+    <label class="run-control"><span>CONFIRM</span>
+      <input id="run-confirm" type="checkbox" aria-label="Confirm fix apply" title="Confirm applying a proposed fix (Fix mode only)">
     </label>
     <label class="run-control"><span>ENGINE</span>
       <select id="run-engine" aria-label="Engine" title="Explicit engine, or Auto (router)">
@@ -311,7 +324,7 @@
     <button class="attach" id="attach-trigger" type="button" aria-label="Attach files" title="Attach files">
       <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
     </button>
-    <input id="file-input" type="file" hidden multiple accept=".docx,.pptx,.md,.markdown,.step,.stp,.iges,.igs,.stl,.dwg,.dxf,.3mf,.obj,.f3d,.scad,.3dm,.3ds,.sldprt,.sldasm,.kicad_pcb,.kicad_sch,.kicad_mod,.brd,.sch,.pcb,.pcbdoc,.schdoc,.gbr,.ger,.drl,.ipc2581">
+    <input id="file-input" type="file" hidden multiple accept=".docx,.pptx,.md,.markdown,.txt,.pdf,.png,.jpg,.jpeg,.step,.stp,.iges,.igs,.stl,.dwg,.dxf,.3mf,.obj,.f3d,.scad,.3dm,.3ds,.sldprt,.sldasm,.kicad_pcb,.kicad_sch,.kicad_mod,.brd,.sch,.pcb,.pcbdoc,.schdoc,.gbr,.ger,.drl,.ipc2581">
     <input class="message" type="text" aria-label="Message" placeholder="Message Trinity..." autocomplete="off" spellcheck="true" maxlength="2000">
     <button class="send" type="submit" aria-label="Send message">
       <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 10h13M10 4l6 6-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>

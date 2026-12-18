@@ -206,6 +206,33 @@
             if (bits.length)
                 return bits.join(' · ');
         }
+        if (engine === 'crosscheck') {
+            const bits = [];
+            if (typeof result.status === 'string' && result.status)
+                bits.push(humanizeRunValue(result.status));
+            if (typeof result.overall_status === 'string' && result.overall_status)
+                bits.push(result.overall_status);
+            const before = result.before;
+            const after = result.after;
+            if (before && typeof before === 'object' && after && typeof after === 'object') {
+                const beforeStatus = before.overall_status;
+                const afterStatus = after.overall_status;
+                if (typeof beforeStatus === 'string' && typeof afterStatus === 'string') {
+                    bits.push(`${beforeStatus} -> ${afterStatus}`);
+                }
+            }
+            if (Array.isArray(result.checks)) {
+                bits.push(`${result.checks.length} failing check${result.checks.length === 1 ? '' : 's'}`);
+            }
+            if (Array.isArray(result.patches)) {
+                bits.push(`${result.patches.length} patch${result.patches.length === 1 ? '' : 'es'}`);
+            }
+            if (Array.isArray(result.needs_manual_change) && result.needs_manual_change.length) {
+                bits.push(`${result.needs_manual_change.length} needs manual change`);
+            }
+            if (bits.length)
+                return bits.join(' · ');
+        }
         if (engine === 'literature') {
             const bits = [];
             if (typeof result.answer === 'string' && result.answer)
@@ -322,6 +349,12 @@
         const body = { prompt: text, mode: options.mode || 'inspect' };
         if (options.engine)
             body.engine = options.engine;
+        if (options.recordId)
+            body.record_id = options.recordId;
+        if (options.confirm)
+            body.confirm = true;
+        if (options.attachmentIds?.length)
+            body.attachment_ids = options.attachmentIds;
         const run = await requestJson('/run', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) }, RUN_TIMEOUT_MS);
         if (!run || typeof run !== 'object' || !Array.isArray(run.steps)) {
             throw new ApiError('invalid_response', 'Trinity returned an invalid run response.');
@@ -371,6 +404,8 @@
     const form = getElement('.chat-dock');
     const modeSelect = getById('run-mode');
     const engineSelect = getById('run-engine');
+    const recordIdInput = getById('run-record-id');
+    const confirmInput = getById('run-confirm');
     const historyPanel = getById('history-panel');
     const settingsPanel = getById('settings-panel');
     const scrim = getById('panel-scrim');
@@ -855,7 +890,10 @@
                 });
                 return;
             }
-            const reply = await generateReply(entered, options);
+            const reply = await generateReply(entered, {
+                ...options,
+                attachmentIds: uploaded.map((item) => item.artifact_id)
+            });
             persistAssistant(chatId, {
                 role: 'assistant',
                 content: reply.content,
@@ -898,7 +936,12 @@
         renderMessages(chat.messages, true);
         renderHistory();
         const responseChatId = chat.id;
-        const runOptions = { mode: modeSelect.value || 'inspect', engine: engineSelect.value || '' };
+        const runOptions = {
+            mode: modeSelect.value || 'inspect',
+            engine: engineSelect.value || '',
+            recordId: recordIdInput.value.trim(),
+            confirm: confirmInput.checked
+        };
         selectedFiles = [];
         fileInput.value = '';
         renderAttachmentQueue();

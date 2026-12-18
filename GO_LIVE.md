@@ -3,7 +3,7 @@
 Everything below is **verified evidence from the current build**, followed by
 the items still open before a real production launch.
 
-## Verified in this build (dummy mode, as of `f00786c`)
+## Verified in this build (dummy mode, as of 2026-12-18)
 
 - **One prompt, whole pipeline** — `python tools/e2e_smoke.py` drives it over
   the public API: `POST /api/requirements/execute` (single-domain routing),
@@ -19,7 +19,7 @@ the items still open before a real production launch.
   compilable C skeleton, validates pins/peripherals against an MCU
   database, and reports `COMPILED` only from a real toolchain run —
   otherwise `"static check only, not compiled"`.
-- **Full pytest suite (this environment): 825 passed / 42 skipped** (environment-gated: live LLM API keys, missing `Trinity.exe`, STEP kernel / pypdf extras). With `[cad]`+`[vision]` extras the baseline is 823 passed / 24 skipped; without extras 805 passed / 42 skipped. The six LLM transport contract tests require the declared `openai`/`anthropic` SDKs.
+- **Full pytest suite (this environment): 1083 passed / 26 skipped** (environment-gated: live LLM API keys, missing `Trinity.exe`, STEP kernel / pypdf extras). With `[cad]`+`[vision]` extras the baseline is 823 passed / 24 skipped; without extras 805 passed / 42 skipped. The six LLM transport contract tests require the declared `openai`/`anthropic` SDKs.
 - **Eval baseline saved** at `data/eval/results.json`
   (`python -m tools.eval.run`, environment-conditional):
   **25 PASS / 0 FAIL / 13 SKIP of 38** with the STEP kernel installed;

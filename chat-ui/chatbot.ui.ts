@@ -275,6 +275,30 @@
       }
       if (bits.length) return bits.join(' · ');
     }
+    if (engine === 'crosscheck') {
+      const bits: string[] = [];
+      if (typeof result.status === 'string' && result.status) bits.push(humanizeRunValue(result.status));
+      if (typeof result.overall_status === 'string' && result.overall_status) bits.push(result.overall_status);
+      const before = result.before;
+      const after = result.after;
+      if (before && typeof before === 'object' && after && typeof after === 'object') {
+        const beforeStatus = (before as Record<string, unknown>).overall_status;
+        const afterStatus = (after as Record<string, unknown>).overall_status;
+        if (typeof beforeStatus === 'string' && typeof afterStatus === 'string') {
+          bits.push(`${beforeStatus} -> ${afterStatus}`);
+        }
+      }
+      if (Array.isArray(result.checks)) {
+        bits.push(`${result.checks.length} failing check${result.checks.length === 1 ? '' : 's'}`);
+      }
+      if (Array.isArray(result.patches)) {
+        bits.push(`${result.patches.length} patch${result.patches.length === 1 ? '' : 'es'}`);
+      }
+      if (Array.isArray(result.needs_manual_change) && result.needs_manual_change.length) {
+        bits.push(`${result.needs_manual_change.length} needs manual change`);
+      }
+      if (bits.length) return bits.join(' · ');
+    }
     if (engine === 'literature') {
       const bits: string[] = [];
       if (typeof result.answer === 'string' && result.answer) bits.push(result.answer);
@@ -369,10 +393,13 @@
 
   const generateReply = async (
     text: string,
-    options: { mode: string; engine: string }
+    options: { mode: string; engine: string; recordId?: string; confirm?: boolean; attachmentIds?: string[] }
   ): Promise<Reply> => {
     const body: Record<string, unknown> = { prompt: text, mode: options.mode || 'inspect' };
     if (options.engine) body.engine = options.engine;
+    if (options.recordId) body.record_id = options.recordId;
+    if (options.confirm) body.confirm = true;
+    if (options.attachmentIds?.length) body.attachment_ids = options.attachmentIds;
     const run = await requestJson<RunResponse>(
       '/run',
       { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) },
@@ -428,6 +455,8 @@
   const form = getElement<HTMLFormElement>('.chat-dock');
   const modeSelect = getById<HTMLSelectElement>('run-mode');
   const engineSelect = getById<HTMLSelectElement>('run-engine');
+  const recordIdInput = getById<HTMLInputElement>('run-record-id');
+  const confirmInput = getById<HTMLInputElement>('run-confirm');
   const historyPanel = getById<HTMLElement>('history-panel');
   const settingsPanel = getById<HTMLElement>('settings-panel');
   const scrim = getById<HTMLDivElement>('panel-scrim');
@@ -908,7 +937,7 @@
     chatId: string,
     entered: string,
     files: File[],
-    options: { mode: string; engine: string }
+    options: { mode: string; engine: string; recordId?: string; confirm?: boolean; attachmentIds?: string[] }
   ): Promise<void> => {
     try {
       const uploaded = files.length ? await uploadAll(files) : [];
@@ -920,7 +949,10 @@
         });
         return;
       }
-      const reply = await generateReply(entered, options);
+      const reply = await generateReply(entered, {
+        ...options,
+        attachmentIds: uploaded.map((item) => item.artifact_id)
+      });
       persistAssistant(chatId, {
         role: 'assistant',
         content: reply.content,
@@ -961,7 +993,12 @@
     renderMessages(chat.messages, true);
     renderHistory();
     const responseChatId = chat.id;
-    const runOptions = { mode: modeSelect.value || 'inspect', engine: engineSelect.value || '' };
+    const runOptions = {
+      mode: modeSelect.value || 'inspect',
+      engine: engineSelect.value || '',
+      recordId: recordIdInput.value.trim(),
+      confirm: confirmInput.checked
+    };
     selectedFiles = [];
     fileInput.value = '';
     renderAttachmentQueue();

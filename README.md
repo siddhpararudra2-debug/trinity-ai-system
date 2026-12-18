@@ -4,7 +4,7 @@
 
 Trinity is an AI-assisted hardware design system for embedded systems development. It integrates CAD, PCB, and firmware tools into a unified workflow with an LLM-independent core: deterministic engines grade their own outputs, a strict 38-prompt eval set guards against regressions, and every unverifiable claim is refused with a stated reason instead of a fake pass.
 
-## Current status (counts as of commit `f00786c`, 2026-11-17)
+## Current status (counts as of 2026-12-18)
 
 - **Backend**: 10 engines registered — math, cad, pcb, firmware, verification, vision, research, simulation, robotics, crosscheck. Without the native binary, pcb, firmware, simulation, robotics, vision and research run real Python fallbacks (no status label): pcb places, routes and design-checks a board; firmware validates pins/peripherals against an MCU database and labels builds `COMPILED` only when a real toolchain ran, else `"static check only, not compiled"`. The native bridge is still preferred whenever `Trinity.exe` exists.
 - **Built** (M20–M33 + Stage 14/15 items landed): design record + cross-checks + verified report, data layer + schema migration, projects/snapshots and BOM flows (CSV, priced CSV, XLSX), reference library, India parts catalog, JWT accounts, billing (plans, GST, signed deduped webhooks), trust pages, per-day plans & limits, single/multi-domain router, eval runner with `--require-native` enforcement, and Stage 14's A1–A7 / B1–B3 work (XLSX BOM, enclosure lid, eval fixtures, CAD audit, RAG retrieval, deterministic router, explain/fix, native audit, workers, sandbox). Stage 15 items 1-2 landed real PCB and firmware Python fallbacks; fix mode and offline embeddings are implemented (see below).
@@ -49,7 +49,7 @@ Production serving (details in `GO_LIVE.md` -> Hosting):
 ## Running tests
 
 ```powershell
-pytest tests/             # 990 passed, 26 skipped in this environment (see note)
+pytest tests/             # 1083 passed, 26 skipped in this environment (see note)
 python tools/eval/run.py  # 25 PASS / 0 FAIL / 13 SKIP of 38 (with the STEP kernel)
 pytest tests/test_native_gerber.py -q  # real native Gerber export + pcb-tools + renders
 ```
@@ -69,11 +69,11 @@ pytest tests/test_native_gerber.py -q  # real native Gerber export + pcb-tools +
 
 ## API
 
-48 routes (pinned by `tests/test_route_table.py`). Full reference: [docs/API.md](docs/API.md).
+75 routes under `/api` (live router table in `src/api/routes.py`; the advertised reference paths are pinned by `tests/test_route_table.py`). Full reference: [docs/API.md](docs/API.md).
 
 Key groups:
 - Health/auth: `GET /api/health`, `POST /api/login`
-- Engines/jobs: `GET /api/engines`, `POST /api/execute`, `GET /api/jobs`, `GET /api/jobs/{job_id}`, `GET /api/artifacts/{artifact_id}`
+- Engines/jobs: `GET /api/engines`, `POST /api/execute`, `POST /api/engines/{math|cad|pcb|firmware|verification|crosscheck|research|robotics|simulation|vision|literature}`, `GET /api/jobs`, `GET /api/jobs/{job_id}`, `GET /api/artifacts/{artifact_id}`
 - Projects/records: `GET/PUT /api/projects/{id}`, `GET /api/projects`, `/api/projects/{id}/inspect`, `/report`, `/explain`, `/fix`, `/fix/propose/{id}`, `/fix/apply/{id}`, `/fix/restore/{id}`, snapshots, BOM (`/bom.csv`, `/bom.xlsx`, `/bom-priced.csv`, `/bom/rebuild`)
 - Reference/parts: `/api/reference`, `/api/reference/candidates/{design_id}`, `/api/match?tags=`, `/api/parts`, `/api/fabs`, `/api/projects/from-reference/{design_id}`
 - CAD/math: `/api/cad/generate|families|nest|drawings`, `/api/cad/catalog`, `/api/math/solve`

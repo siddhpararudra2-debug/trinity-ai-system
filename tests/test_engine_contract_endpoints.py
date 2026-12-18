@@ -135,7 +135,10 @@ def test_pcb_generate_validate_add_net_add_track_and_export(client) -> None:
     assert export["errors"][0]["code"] == "capability_unavailable"
 
 
-def test_firmware_operations_endpoints(client) -> None:
+def test_firmware_operations_endpoints(client, monkeypatch) -> None:
+    # Keep the API contract test independent of the machine's toolchains:
+    # the real PlatformIO build is covered by its own skip-if-absent test.
+    monkeypatch.setattr("src.engines.firmware._toolchain_candidates", list)
     create = post(
         client,
         "/api/engines/firmware",
@@ -367,12 +370,15 @@ def test_vision_missing_input_is_422(client) -> None:
     assert resp.status_code == 422
 
 
-def test_collaboration_endpoint_returns_501_not_implemented(client) -> None:
-    resp = client.post("/api/engines/collaboration", json={"operation": "x", "parameters": {}})
-    assert resp.status_code == 501
+@pytest.mark.parametrize("engine", ["quantum", "collaboration"])
+def test_removed_engines_have_no_endpoint(client, engine: str) -> None:
+    resp = client.post(
+        f"/api/engines/{engine}", json={"operation": "x", "parameters": {}}
+    )
+    assert resp.status_code == 404
     body = resp.json()
     assert body["success"] is False
-    assert body["errors"][0]["code"] == "not_implemented"
+    assert body["errors"][0]["code"] == "engine_not_found"
 
 
 def test_unknown_engine_endpoint_returns_404(client) -> None:

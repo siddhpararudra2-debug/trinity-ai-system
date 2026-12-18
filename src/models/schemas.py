@@ -324,6 +324,10 @@ class RunRequest(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=4000)
     mode: str | None = None
     engine: str | None = None
+    record_id: str | None = None
+    confirm: bool = False
+    patch: dict[str, Any] | None = None
+    attachment_ids: list[str] | None = None
 
 
 class RunStepResult(BaseModel):

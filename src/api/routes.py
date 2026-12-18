@@ -38,7 +38,6 @@ from src.core.errors import (
     ArtifactNotFoundError,
     EngineExecutionError,
     EngineNotFoundError,
-    NotImplemented as NotImplementedError,
     PlanLimitError,
     RequestValidationError,
     TrinityError,
@@ -404,8 +403,6 @@ def restore_project_snapshot(
     except DesignRecordError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return record.to_dict()
-
-
 
 
 # M25: BOM + design backend gaps
@@ -950,6 +947,11 @@ UPLOAD_ATTACHMENT_EXTENSIONS = frozenset(
         "pptx",
         "md",
         "markdown",
+        "txt",
+        "pdf",
+        "png",
+        "jpg",
+        "jpeg",
         "step",
         "stp",
         "iges",
@@ -1971,7 +1973,8 @@ def fix_apply(
     1. Validate the patch shape and check staleness (refuse if the
        record has already been fixed)
     2. Mutate a deep copy of the record via ``apply_patch``
-    3. Save the patched record (snapshot reason ``fix:attempt-N``)
+    3. Save the patched record (the pre-apply state was snapshotted first,
+       reason ``fix:attempt-N``)
     4. Re-run ``assemble_report`` on the saved record for the "after"
        side
     5. Return before/after overall_status, fail counts, diff, made_worse
@@ -1986,7 +1989,8 @@ def fix_apply(
     - ``after``: overall_status, fail/warn counts from after
     - ``diff``: recursive path-based before/after diff
     - ``made_worse``: True if the after FAIL count exceeds the before FAIL count
-    - ``restore_snapshot_id``: id of the snapshot you can restore from
+    - ``restore_snapshot_id``: id of the pre-apply snapshot that restores
+      the original record
     """
     from src.engines.crosscheck.fix import apply_patch
     from src.engines.crosscheck.snapshots import take_snapshot, list_snapshots
@@ -2058,12 +2062,6 @@ def fix_apply(
     # First, save the patched record
     save_record(new_record, snapshot=False)  # write without extra snapshot
 
-    # Take a snapshot of the *just-saved* patched record
-    # The reason records the attempt number
-    attempt_snapshot_id = str(
-        take_snapshot(new_record, reason=f"fix:attempt-{attempt_num}")
-    )
-
     # Now re-run assemble_report on the saved patched record
     # We need to load it back
     try:
@@ -2101,7 +2099,9 @@ def fix_apply(
         },
         "diff": diff,
         "made_worse": made_worse,
-        "restore_snapshot_id": int(attempt_snapshot_id),
+        # Point at the pre-apply snapshot so restoring from the returned id
+        # returns the original record rather than the already-patched state.
+        "restore_snapshot_id": int(before_snapshot_id),
         "attempt": attempt_num,
     }
 
@@ -2251,15 +2251,6 @@ async def engines_literature(req: LiteratureEngineRequest) -> dict[str, Any]:
     }
 
 
-@router.post("/engines/collaboration")
-async def engines_collaboration() -> dict[str, Any]:
-    """Explicit placeholder for the not-yet-chosen collaboration capability."""
-    raise NotImplementedError(
-        "The collaboration capability is not implemented; "
-        "no engine is registered under this name."
-    )
-
-
 @router.post("/engines/{engine}")
 async def engines_unknown_engine(engine: str) -> dict[str, Any]:
     """Fallback: unknown engine names are a 404, never a silent call."""
@@ -2281,4 +2272,12 @@ async def run(req: RunRequest) -> dict[str, Any]:
     artifacts as files, engine calculations, document outputs and copied
     errors in a single response. No LLM is involved.
     """
-    return await run_prompt(req.prompt, mode=req.mode, engine=req.engine)
+    return await run_prompt(
+        req.prompt,
+        mode=req.mode,
+        engine=req.engine,
+        record_id=req.record_id,
+        confirm=req.confirm,
+        patch=req.patch,
+        attachment_ids=req.attachment_ids,
+    )

@@ -1,4 +1,9 @@
-"""G25: no unverified quantum/collaboration claims; decision required first."""
+"""G25: quantum and collaboration were removed instead of implemented.
+
+The user chose to remove both capabilities: no engine is registered or
+advertised, docs make no claims about them, and ``validate_plan`` rejects
+plans that name either one with a clear unknown-engine message.
+"""
 
 from __future__ import annotations
 
@@ -19,21 +24,39 @@ def test_quantum_and_collaboration_are_not_registered_or_advertised() -> None:
     assert registry.has("collaboration") is False
 
     repo = Path(__file__).resolve().parents[1]
-    docs = [repo / "README.md", repo / "work.md", repo / "LLM_INTEGRATION.md", repo / "GO_LIVE.md", *list((repo / "docs").glob("*.md"))]
-    claims = "\n".join(path.read_text(encoding="utf-8") for path in docs if path.exists())
-    lowered = claims.lower()
-    assert "quantum circuit simulator" not in lowered
-    assert "shared project comments" not in lowered
-    assert "quantum engine" not in lowered
-    assert "collaboration engine" not in lowered
+    docs = [
+        repo / "README.md",
+        repo / "work.md",
+        repo / "LLM_INTEGRATION.md",
+        repo / "GO_LIVE.md",
+        *list((repo / "docs").glob("*.md")),
+    ]
+    claims = "\n".join(
+        path.read_text(encoding="utf-8") for path in docs if path.exists()
+    ).lower()
+    assert "quantum" not in claims
+    assert "collaboration" not in claims
 
 
-def test_quantum_plan_is_rejected_until_user_chooses_and_real_version_exists(monkeypatch) -> None:
+def test_removed_engine_names_are_rejected_clearly(monkeypatch) -> None:
     import src.engines.registry as registry_module
 
     monkeypatch.setattr(registry_module.registry, "_engines", {})
-    with pytest.raises(PlanError, match="unknown engine 'quantum'"):
-        validate_plan({"nodes": [{"id": "q", "engine": "quantum", "operation": "solve", "parameters": {}, "dependencies": []}]})
+    for engine in ("quantum", "collaboration"):
+        with pytest.raises(PlanError, match=rf"unknown engine '{engine}'"):
+            validate_plan(
+                {
+                    "nodes": [
+                        {
+                            "id": "n",
+                            "engine": engine,
+                            "operation": "solve",
+                            "parameters": {},
+                            "dependencies": [],
+                        }
+                    ]
+                }
+            )
 
     # Unknown infrastructure errors are not silently converted to success.
     assert issubclass(PlanError, ValueError)

@@ -733,20 +733,32 @@ def _default_params_for_engine(engine: str, text: str) -> dict[str, Any]:
 
 def route_prompt(
     text: str,
-    *,
     mode: str | None = "inspect",
     engine: str | None = None,
 ) -> dict[str, Any]:
     """Rule-based router returning plain {engine, params}.
 
     - Keyword/regex rules come from ``parse_requirement`` (deterministic).
-    - ``mode`` defaults to ``inspect`` (the only supported mode for now).
-    - ``engine`` is an explicit user-selected override; when provided it wins.
+    - ``mode`` defaults to ``inspect``; ``fix`` and ``explain`` target the
+      cross-check report/fix workflow on a stored design record instead of
+      parsing the prompt into an engine call.
+    - ``engine`` is an explicit user-selected override; when provided it wins
+      for ``inspect`` routing.
     - No LLM, no fabricated outputs.
     """
     normalized_mode = _normalize_mode(mode)
+    if normalized_mode in ("fix", "explain"):
+        # Fix/explain operate on a stored record addressed by record_id at the
+        # run layer; there is no prompt-text engine parse to perform here.
+        return {
+            "engine": "crosscheck",
+            "params": {
+                "operation": normalized_mode,
+                "parameters": {},
+            },
+        }
+
     selected_engine = _normalize_engine(engine)
-    _ = normalized_mode  # Inspect is the only mode; carried for callers/Step 5.
 
     if selected_engine is not None:
         # Explicit engine selection wins. Use parsed params only when they match.

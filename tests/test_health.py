@@ -20,7 +20,7 @@ def test_engines_listed():
 
 def test_unknown_engine_is_a_real_404():
     with TestClient(app) as client:
-        resp = client.post("/api/execute", json={"engine": "quantum", "operation": "solve", "parameters": {}})
+        resp = client.post("/api/execute", json={"engine": "no-such-engine", "operation": "solve", "parameters": {}})
         assert resp.status_code == 404
         assert resp.json()["errors"][0]["code"] == "engine_not_found"
 

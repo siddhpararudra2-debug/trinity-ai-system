@@ -7,7 +7,7 @@ Grounded in the live route table (`src/api/routes.py`, mounted under `/api`) and
 - **Envelope:** engine/workflow executions return `{success, engine, operation, result, artifacts, validation, errors, job_id}`. Tracked failures return `success:false` (HTTP 200) with errors; unknown ids/resources are real 404s.
 - **Limits:** exports/downloads and LLM/agent calls are metered per-day; over-limit returns an honest 402 naming the plan and limit (`src/api/limits.py`).
 
-## Route index (48 routes)
+## Route index (75 routes)
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -17,8 +17,10 @@ Grounded in the live route table (`src/api/routes.py`, mounted under `/api`) and
 | POST | `/execute` | Run an engine operation |
 | GET | `/jobs` | List recent jobs |
 | GET | `/jobs/{job_id}` | Get a job |
+| GET | `/artifacts` | List stored artifacts |
 | GET | `/artifacts/{artifact_id}` | Download an artifact (export/metered) |
 | GET | `/projects` | List stored design records |
+| POST | `/projects/from-engine-results` | Build/save a design record from engine results |
 | GET | `/projects/{record_id}` | Get a design record |
 | PUT | `/projects/{record_id}` | Save/replace a design record (validated) |
 | GET | `/projects/{record_id}/inspect` | Read-only inspect view of a record |
@@ -33,10 +35,18 @@ Grounded in the live route table (`src/api/routes.py`, mounted under `/api`) and
 | GET | `/reference` | List reference designs |
 | GET | `/match` | Match reference designs by tags (`?tags=`) |
 | POST | `/projects/from-reference/{design_id}` | Create a project from a reference design |
+| POST | `/reference/promote/{design_id}` | Promote a qualified candidate to a reference design |
+| POST | `/reference/corrections/{design_id}` | Append user corrections to a reference design |
 | POST | `/reference/candidates/{design_id}` | Add a candidate for a reference design |
+| POST | `/firmware/export-zip` | Export a firmware ZIP |
+| POST | `/exports/firmware-zip` | Alias for firmware ZIP export |
+| POST | `/cad/export-step` | Export a CAD STEP file when the kernel is available |
+| POST | `/exports/step` | Alias for CAD STEP export |
 | GET | `/parts` | India parts catalog |
 | GET | `/fabs` | India fabs catalog |
+| GET | `/fabs/search` | Search fabs with capability/distance filters |
 | POST | `/uploads` | Upload a file (stored as an artifact) |
+| POST | `/uploads/attachments` | Upload a chat attachment (txt/md ingest, PDF/images inspected) |
 | POST | `/math/solve` | Math solve convenience endpoint |
 | POST | `/cad/generate` | CAD generate convenience endpoint |
 | POST | `/cad/families` | CAD parameter families |
@@ -44,6 +54,10 @@ Grounded in the live route table (`src/api/routes.py`, mounted under `/api`) and
 | POST | `/cad/drawings` | CAD drawings (DXF sheets) |
 | GET | `/cad/catalog` | CAD catalog (parts, params, formats) |
 | POST | `/requirements/execute` | Single-domain routing + execute |
+| POST | `/literature/ingest` | Literature ingest alias for RAG ingest |
+| POST | `/rag/ingest` | Ingest documents into the RAG pipeline |
+| POST | `/literature/query` | Literature query alias for RAG query |
+| POST | `/rag/query` | Query the RAG pipeline |
 | POST | `/intelligence/stream-plan` | Stream a plan (SSE) |
 | POST | `/agents/{role}/run` | Run an agent loop (role-gated) |
 | POST | `/workflows/execute` | Execute a multi-node DAG workflow |
@@ -59,6 +73,19 @@ Grounded in the live route table (`src/api/routes.py`, mounted under `/api`) and
 | POST | `/fix/propose/{record_id}` | Propose deterministic patches for a FAILED record |
 | POST | `/fix/apply/{record_id}` | Apply a patch (snapshot, re-inspect, before/after) |
 | POST | `/fix/restore/{record_id}` | Restore a snapshot |
+| POST | `/engines/math` | Typed math engine request |
+| POST | `/engines/cad` | Typed CAD engine request |
+| POST | `/engines/pcb` | Typed PCB engine request |
+| POST | `/engines/firmware` | Typed firmware engine request |
+| POST | `/engines/verification` | Typed verification engine request |
+| POST | `/engines/crosscheck` | Typed crosscheck engine request |
+| POST | `/engines/research` | Typed research engine request |
+| POST | `/engines/robotics` | Typed robotics engine request |
+| POST | `/engines/simulation` | Typed simulation engine request |
+| POST | `/engines/vision` | Typed vision engine request |
+| POST | `/engines/literature` | Typed literature engine request |
+| POST | `/engines/{engine}` | Fallback dispatch for any other registered engine |
+| POST | `/run` | Rule-based /run orchestration (router -> plan -> engines) |
 
 ## Core concepts
 

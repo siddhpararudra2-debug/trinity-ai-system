@@ -11,13 +11,23 @@ from __future__ import annotations
 
 import asyncio
 import re
+from pathlib import Path
 from typing import Any
 
-from src.core.errors import RequestValidationError
+from src.artifacts.manager import artifact_manager
+from src.core.errors import (
+    ArtifactNotFoundError,
+    RequestValidationError,
+    TrinityError,
+)
 from src.intelligence.intent_planner import llm_parse_intent_and_plan
 from src.jobs.manager import job_manager
 
 _REFERENCE_RE = re.compile(r"\{node:([^}]+)\}\.([A-Za-z0-9_.]+)")
+
+ATTACHMENT_TEXT_SUFFIXES = frozenset({"md", "markdown", "txt"})
+ATTACHMENT_PDF_SUFFIXES = frozenset({"pdf"})
+ATTACHMENT_IMAGE_SUFFIXES = frozenset({"jpeg", "jpg", "png"})
 
 
 def _lookup(results: dict[str, dict[str, Any]], node_id: str, path: str) -> Any:
@@ -240,17 +250,636 @@ async def _execute_engine(
     )
 
 
+def _first_error_code(envelope: dict[str, Any]) -> str:
+    errors = envelope.get("errors")
+    if isinstance(errors, list) and errors and isinstance(errors[0], dict):
+        return str(errors[0].get("code") or "")
+    return ""
+
+
+def _attachment_error_text(envelope: dict[str, Any]) -> str:
+    errors = envelope.get("errors")
+    if isinstance(errors, list) and errors and isinstance(errors[0], dict):
+        code = str(errors[0].get("code") or "")
+        message = str(errors[0].get("message") or "")
+        if code and message:
+            return f"{code}: {message}"
+        return message or code or "unknown error"
+    return "unknown error"
+
+
+def _attachment_errors(
+    envelope: dict[str, Any], *, artifact_id: str, engine: str, operation: str
+) -> list[dict[str, Any]]:
+    """Copy an engine failure onto the run errors with attachment provenance."""
+    raw = envelope.get("errors")
+    out: list[dict[str, Any]] = []
+    if isinstance(raw, list):
+        for error in raw:
+            if isinstance(error, dict):
+                out.append(
+                    {
+                        **error,
+                        "artifact_id": artifact_id,
+                        "engine": engine,
+                        "operation": operation,
+                    }
+                )
+    if not out:
+        out.append(
+            {
+                "code": "engine_execution_error",
+                "message": (
+                    f"{engine}/{operation} failed for attachment '{artifact_id}'"
+                ),
+                "details": {
+                    "artifact_id": artifact_id,
+                    "engine": engine,
+                    "operation": operation,
+                },
+            }
+        )
+    return out
+
+
+async def _process_attachments(
+    attachment_ids: list[str] | None,
+) -> tuple[list[str], list[dict[str, Any]]]:
+    """Inspect every stored attachment id and return answer lines + errors.
+
+    Text attachments go into the shared RAG index; images run both vision
+    operations (reporting native-only refusals truthfully); PDFs are parsed
+    only when the existing vision engine has its PDF extractor; everything
+    else remains stored and is reported as ``not parsed``.
+    """
+    lines: list[str] = []
+    errors: list[dict[str, Any]] = []
+    if not attachment_ids:
+        return lines, errors
+
+    for raw_id in attachment_ids:
+        aid = str(raw_id).strip()
+        if not aid:
+            lines.append("- (empty id): not parsed — attachment id is empty")
+            continue
+        try:
+            ref = await asyncio.to_thread(artifact_manager.get, aid)
+        except ArtifactNotFoundError:
+            lines.append(f"- {aid}: not parsed — no stored artifact with that id")
+            continue
+        path = Path(ref.path)
+        if not path.is_file():
+            lines.append(f"- {aid}: not parsed — stored artifact file is missing")
+            continue
+        suffix = path.suffix.lower().lstrip(".")
+
+        if suffix in ATTACHMENT_TEXT_SUFFIXES:
+            try:
+                text = await asyncio.to_thread(path.read_text, encoding="utf-8")
+            except UnicodeDecodeError:
+                lines.append(f"- {aid}: not parsed — file is not valid UTF-8 text")
+                continue
+            except OSError as exc:
+                lines.append(f"- {aid}: not parsed — could not read file: {exc}")
+                continue
+            if not text.strip():
+                lines.append(f"- {aid}: not parsed — text file is empty")
+                continue
+            envelope = await _execute_engine(
+                "literature",
+                "ingest",
+                {
+                    "documents": [
+                        {
+                            "id": aid,
+                            "text": text,
+                            "source": path.name,
+                            "page": 1,
+                        }
+                    ]
+                },
+            )
+            if envelope.get("success"):
+                lines.append(f"- {aid}: parsed by literature/ingest")
+                continue
+            errors.extend(
+                _attachment_errors(
+                    envelope,
+                    artifact_id=aid,
+                    engine="literature",
+                    operation="ingest",
+                )
+            )
+            lines.append(
+                f"- {aid}: not parsed — {_attachment_error_text(envelope)}"
+            )
+            continue
+
+        if suffix in ATTACHMENT_PDF_SUFFIXES:
+            # document_parse is implemented by the Python vision engine (pypdf).
+            # Native vision advertises no PDF op, so call the Python engine
+            # directly; it refuses with capability_unavailable when pypdf is
+            # absent instead of inventing text.
+            from src.engines.vision.engine import VisionEngine
+
+            try:
+                parsed_result = await asyncio.to_thread(
+                    VisionEngine().execute,
+                    "document_parse",
+                    {"artifact_id": aid},
+                )
+                parsed = {"success": True, "result": parsed_result.result}
+            except TrinityError as exc:
+                parsed = {"success": False, "errors": [exc.to_dict()]}
+            if not parsed.get("success"):
+                errors.extend(
+                    _attachment_errors(
+                        parsed,
+                        artifact_id=aid,
+                        engine="vision",
+                        operation="document_parse",
+                    )
+                )
+                lines.append(
+                    f"- {aid}: not parsed — {_attachment_error_text(parsed)}"
+                )
+                continue
+            result = parsed.get("result") or {}
+            document = result.get("document") or {}
+            text = str(document.get("text") or "")
+            if not text.strip():
+                message = str(
+                    result.get("message")
+                    or "no extractable text; OCR is native-only"
+                )
+                lines.append(f"- {aid}: not parsed — {message}")
+                continue
+            ingested = await _execute_engine(
+                "literature",
+                "ingest",
+                {
+                    "documents": [
+                        {
+                            "id": aid,
+                            "text": text,
+                            "source": path.name,
+                            "page": 1,
+                        }
+                    ]
+                },
+            )
+            if ingested.get("success"):
+                lines.append(f"- {aid}: parsed by vision/document_parse")
+                continue
+            errors.extend(
+                _attachment_errors(
+                    ingested,
+                    artifact_id=aid,
+                    engine="literature",
+                    operation="ingest",
+                )
+            )
+            lines.append(
+                f"- {aid}: parsed by vision/document_parse; RAG ingest failed — "
+                f"{_attachment_error_text(ingested)}"
+            )
+            continue
+
+        if suffix in ATTACHMENT_IMAGE_SUFFIXES:
+            inspect_env = await _execute_engine(
+                "vision", "image_inspect", {"artifact_id": aid}
+            )
+            stats_env = await _execute_engine(
+                "vision", "image_stats", {"artifact_id": aid}
+            )
+            inspect_ok = bool(inspect_env.get("success"))
+            stats_ok = bool(stats_env.get("success"))
+            if not inspect_ok:
+                errors.extend(
+                    _attachment_errors(
+                        inspect_env,
+                        artifact_id=aid,
+                        engine="vision",
+                        operation="image_inspect",
+                    )
+                )
+            if not stats_ok:
+                errors.extend(
+                    _attachment_errors(
+                        stats_env,
+                        artifact_id=aid,
+                        engine="vision",
+                        operation="image_stats",
+                    )
+                )
+            stats_detail = _attachment_error_text(stats_env)
+            if stats_ok:
+                stats_note = "vision/image_stats completed"
+            elif _first_error_code(stats_env) == "capability_unavailable":
+                stats_note = (
+                    "vision/image_stats unavailable "
+                    f"(needs native engine; {stats_detail})"
+                )
+            else:
+                stats_note = f"vision/image_stats failed ({stats_detail})"
+            if inspect_ok:
+                lines.append(
+                    f"- {aid}: parsed by vision/image_inspect; {stats_note}"
+                )
+            else:
+                inspect_detail = _attachment_error_text(inspect_env)
+                lines.append(
+                    f"- {aid}: not parsed — vision/image_inspect failed "
+                    f"({inspect_detail}); {stats_note}"
+                )
+            continue
+
+        label = f"'.{suffix}'" if suffix else "a file without an extension"
+        lines.append(
+            f"- {aid}: not parsed — no parser for {label} attachments; "
+            "stored only"
+        )
+
+    return lines, errors
+
+
+def _with_attachment_outcomes(
+    response: dict[str, Any],
+    lines: list[str],
+    errors: list[dict[str, Any]],
+) -> dict[str, Any]:
+    if lines:
+        block = "\n".join(["Attachments:", *lines])
+        answer = str(response.get("answer") or "")
+        response["answer"] = f"{answer}\n{block}" if answer else block
+    if errors:
+        response["errors"] = [*list(response.get("errors") or []), *errors]
+        response["success"] = False
+    return response
+
+
+_NO_HINT_AVAILABLE = "no hint available"
+
+
+def _record_id_or_error(record_id: str | None, mode: str) -> str:
+    """Require an explicit record id; never guess or fall back to a default."""
+    rid = str(record_id).strip() if record_id is not None else ""
+    if not rid:
+        raise RequestValidationError(
+            f"record_id is required for mode '{mode}'",
+            details={"mode": mode, "missing": ["record_id"]},
+        )
+    return rid
+
+
+def _load_record_for_mode(record_id: str | None, mode: str):
+    from src.engines.crosscheck.record import DesignRecordError, load_record
+
+    rid = _record_id_or_error(record_id, mode)
+    try:
+        return load_record(rid)
+    except DesignRecordError as exc:
+        raise RequestValidationError(
+            f"Unknown design record '{rid}' for mode '{mode}': {exc}",
+            details={"mode": mode, "record_id": rid},
+        ) from exc
+
+
+def _repo_hint(check_id: str, fallback: object = None) -> str:
+    from src.engines.crosscheck.report import FIX_HINTS
+
+    hint = FIX_HINTS.get(check_id) if isinstance(FIX_HINTS, dict) else None
+    if not hint and isinstance(fallback, str) and fallback.strip():
+        hint = fallback
+    if isinstance(hint, str) and hint.strip():
+        return hint
+    return _NO_HINT_AVAILABLE
+
+
+def _explain_record(record) -> dict[str, Any]:
+    """Read-only explanation of every FAIL check on *record*."""
+    from src.engines.crosscheck.check import (
+        FAIL,
+        overall_status,
+        run_checks,
+        status_counts,
+    )
+
+    results = run_checks(record)
+    checks: list[dict[str, Any]] = []
+    unresolved: list[str] = []
+    for result in results:
+        if result.status != FAIL:
+            continue
+        hint = _repo_hint(result.check_id, getattr(result, "hint", None))
+        if hint == _NO_HINT_AVAILABLE:
+            unresolved.append(result.check_id)
+        checks.append(
+            {
+                "check_id": result.check_id,
+                "name": result.name,
+                "status": result.status,
+                "reason": result.reason,
+                "location": result.location,
+                "hint": hint,
+                "evidence": getattr(result, "evidence", {}),
+            }
+        )
+    return {
+        "record_id": record.record_id,
+        "overall_status": overall_status(results),
+        "status_counts": status_counts(results),
+        "valid": len(unresolved) == 0,
+        "checks": checks,
+        "unresolved": unresolved,
+    }
+
+
+def _propose_record_fix(record) -> dict[str, Any]:
+    """Build fix proposals and an in-memory before/after preview only."""
+    from src.engines.crosscheck.check import (
+        FAIL,
+        WARN,
+        overall_status,
+        run_checks,
+        status_counts,
+    )
+    from src.engines.crosscheck.fix import (
+        FIX_RULES,
+        NEEDS_MANUAL_CHANGE,
+        apply_patch,
+        generate_patch,
+        record_diff,
+    )
+
+    results = run_checks(record)
+    patches: list[dict[str, Any]] = []
+    unfixed_ids: list[str] = []
+    needs_manual_change: list[dict[str, Any]] = []
+
+    for result in results:
+        if result.status not in (FAIL, WARN):
+            continue
+        cid = result.check_id
+        patch = generate_patch(record, cid)
+        if patch is not None:
+            patches.append(patch)
+            continue
+        unfixed_ids.append(cid)
+        rule = FIX_RULES.get(cid, {})
+        check_reason = str(result.reason or "check is not PASS")
+        no_safe = str(
+            rule.get("no_safe_change_reason")
+            or "No registered deterministic safe automatic change can prove this check PASS."
+        )
+        needs_manual_change.append(
+            {
+                "check_id": cid,
+                "status": NEEDS_MANUAL_CHANGE,
+                "reason": f"{check_reason} {no_safe}",
+                "check_reason": check_reason,
+                "meaning": str(rule.get("meaning") or _repo_hint(cid)),
+                "safe_change": rule.get("safe_change"),
+                "no_safe_change_reason": no_safe,
+                "location": result.location,
+            }
+        )
+
+    before = {
+        "overall_status": overall_status(results),
+        "fail_count": sum(1 for result in results if result.status == FAIL),
+        "warn_count": sum(1 for result in results if result.status == WARN),
+        "status_counts": status_counts(results),
+    }
+
+    # Preview on in-memory copies only. Nothing is saved, snapshotted or applied.
+    preview_record = record
+    for patch in patches:
+        candidate = apply_patch(preview_record, patch)
+        if candidate is not None:
+            preview_record = candidate
+    preview_results = run_checks(preview_record)
+    after = {
+        "overall_status": overall_status(preview_results),
+        "fail_count": sum(1 for result in preview_results if result.status == FAIL),
+        "warn_count": sum(1 for result in preview_results if result.status == WARN),
+        "status_counts": status_counts(preview_results),
+    }
+    diff = record_diff(record, preview_record)
+    made_worse = int(after["fail_count"]) > int(before["fail_count"])
+
+    return {
+        "status": "proposed",
+        "record_id": record.record_id,
+        "snapshot_id": None,
+        "can_apply": len(patches) > 0,
+        "patches": patches,
+        "needs_manual_change": needs_manual_change,
+        "unfixed_ids": unfixed_ids,
+        "before": before,
+        "after": after,
+        "diff": diff,
+        "made_worse": made_worse,
+        "preview": {
+            "before": before,
+            "after": after,
+            "diff": diff,
+            "made_worse": made_worse,
+        },
+    }
+
+
+def _record_mode_response(
+    *,
+    prompt: str,
+    mode: str,
+    plan: dict[str, Any],
+    record_id: str,
+    result: dict[str, Any],
+    answer_lines: list[str],
+) -> dict[str, Any]:
+    steps_in = list(plan.get("steps") or [])
+    template_step = (
+        dict(steps_in[0])
+        if steps_in
+        else {
+            "id": f"crosscheck_{mode}",
+            "engine": "crosscheck",
+            "operation": mode,
+            "depends_on": [],
+        }
+    )
+    step = _step_record(
+        template_step,
+        status="completed",
+        parameters={"record_id": record_id},
+        result=result,
+    )
+    step_id = str(step["id"])
+    return {
+        "success": True,
+        "prompt": prompt,
+        "mode": mode,
+        "engine": "crosscheck",
+        "operation": mode,
+        "template": str(plan.get("template") or "single_engine"),
+        "answer": "\n".join(answer_lines),
+        "steps": [step],
+        "files": [],
+        "calculations": {step_id: result},
+        "docs": [],
+        "errors": [],
+    }
+
+
+async def _run_record_mode(
+    *,
+    prompt: str,
+    mode: str,
+    plan: dict[str, Any],
+    record_id: str | None,
+    confirm: bool,
+    patch: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Handles read-only ``explain`` and propose/confirm ``fix`` modes."""
+    record = _load_record_for_mode(record_id, mode)
+    rid = record.record_id
+
+    if mode == "explain":
+        result = _explain_record(record)
+        lines = [
+            f"Explain (read-only) for design record '{rid}': "
+            f"{result['overall_status']}."
+        ]
+        for row in result["checks"]:
+            location = row["location"] or "not specified"
+            lines.append(
+                f"- {row['check_id']} {row['name']}: {row['reason']} "
+                f"(location: {location}); hint: {row['hint']}"
+            )
+        if not result["checks"]:
+            lines.append("No FAIL checks; no hints required.")
+        lines.append("No design record was modified.")
+        return _record_mode_response(
+            prompt=prompt,
+            mode=mode,
+            plan=plan,
+            record_id=rid,
+            result=result,
+            answer_lines=lines,
+        )
+
+    if not confirm:
+        result = _propose_record_fix(record)
+        before, after = result["before"], result["after"]
+        patch_ids = [str(p.get("check_id", "?")) for p in result["patches"]]
+        manual_ids = [
+            str(item.get("check_id", "?"))
+            for item in result["needs_manual_change"]
+        ]
+        lines = [
+            f"Fix proposal for design record '{rid}' ({result['status']}; "
+            "proposal only, nothing applied).",
+            f"Before: {before['overall_status']} (FAIL {before['fail_count']}, "
+            f"WARN {before['warn_count']}); after preview: "
+            f"{after['overall_status']} (FAIL {after['fail_count']}, "
+            f"WARN {after['warn_count']}).",
+            "Patches: " + (", ".join(patch_ids) if patch_ids else "none") + ".",
+            "Needs manual change: "
+            + (", ".join(manual_ids) if manual_ids else "none")
+            + ".",
+            "Unfixed: "
+            + (
+                ", ".join(str(item) for item in result["unfixed_ids"])
+                if result["unfixed_ids"]
+                else "none"
+            )
+            + ".",
+            "No design record was modified; send confirm=true to apply.",
+        ]
+        return _record_mode_response(
+            prompt=prompt,
+            mode=mode,
+            plan=plan,
+            record_id=rid,
+            result=result,
+            answer_lines=lines,
+        )
+
+    # Explicit confirm: apply exactly one patch through the existing fix_apply
+    # flow (which snapshots the original before writing so fix_restore works).
+    patch_to_apply: dict[str, Any]
+    if isinstance(patch, dict):
+        patch_to_apply = patch
+    else:
+        proposal = _propose_record_fix(record)
+        proposed = proposal.get("patches") or []
+        if not proposed:
+            raise RequestValidationError(
+                f"No automatic patch is available for design record '{rid}'",
+                details={
+                    "record_id": rid,
+                    "unfixed_ids": proposal.get("unfixed_ids") or [],
+                },
+            )
+        patch_to_apply = proposed[0]
+
+    from src.api import routes as api_routes
+
+    applied = await asyncio.to_thread(api_routes.fix_apply, rid, patch_to_apply)
+    result = {
+        **dict(applied),
+        "record_id": rid,
+        "patch": patch_to_apply,
+        "snapshot_id": applied.get("restore_snapshot_id"),
+    }
+    before = result.get("before") or {}
+    after = result.get("after") or {}
+    lines = [
+        f"Fix applied for design record '{rid}' ({result.get('status', 'applied')}).",
+        f"Before: {before.get('overall_status', '?')} "
+        f"(FAIL {before.get('fail_count', '?')}, WARN {before.get('warn_count', '?')}); "
+        f"after: {after.get('overall_status', '?')} "
+        f"(FAIL {after.get('fail_count', '?')}, WARN {after.get('warn_count', '?')}).",
+        f"Restore snapshot id: {result.get('restore_snapshot_id')}.",
+    ]
+    return _record_mode_response(
+        prompt=prompt,
+        mode=mode,
+        plan=plan,
+        record_id=rid,
+        result=result,
+        answer_lines=lines,
+    )
+
+
 async def run_prompt(
     prompt: str,
     *,
     mode: str | None = None,
     engine: str | None = None,
+    record_id: str | None = None,
+    confirm: bool = False,
+    patch: dict[str, Any] | None = None,
+    attachment_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Run one prompt end to end and return answer/files/calculations/docs."""
     parsed = llm_parse_intent_and_plan(prompt, mode=mode, engine=engine)
     routed = parsed["intent"]
     plan = parsed["plan"]
     normalized_mode = (mode or "inspect").strip().lower() or "inspect"
+    attachment_lines, attachment_errors = await _process_attachments(attachment_ids)
+
+    if normalized_mode in ("fix", "explain"):
+        response = await _run_record_mode(
+            prompt=prompt,
+            mode=normalized_mode,
+            plan=plan,
+            record_id=record_id,
+            confirm=bool(confirm),
+            patch=patch,
+        )
+        return _with_attachment_outcomes(response, attachment_lines, attachment_errors)
 
     results: dict[str, dict[str, Any]] = {}
     step_outputs: list[dict[str, Any]] = []
@@ -333,6 +962,7 @@ async def run_prompt(
         for error in step.get("errors", [])
     ]
 
+    overall_success = overall_success and not attachment_errors
     outcome = "completed" if overall_success else "completed with failures"
     header = (
         f"Ran {len(step_outputs)} step(s) with template '{plan['template']}' "
@@ -341,7 +971,7 @@ async def run_prompt(
     )
     answer = "\n".join([header, *[_step_line(step) for step in step_outputs]])
 
-    return {
+    response = {
         "success": overall_success,
         "prompt": prompt,
         "mode": normalized_mode,
@@ -355,3 +985,4 @@ async def run_prompt(
         "docs": docs,
         "errors": errors,
     }
+    return _with_attachment_outcomes(response, attachment_lines, attachment_errors)
