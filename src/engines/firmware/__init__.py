@@ -55,7 +55,8 @@ VALID_FEATURES = ("uart", "spi", "i2c", "adc", "pwm")
 # PlatformIO values are written into an INI file, not passed through a shell.
 # Nevertheless only a conservative token is accepted: no newline, no `=`, no
 # INI sections, no comments, no leading/trailing tricks, no paths or URLs.
-_PIO_VALUE_RE = re.compile(r"[A-Za-z0-9_.-]+")
+# `@` is allowed for versioned platform pins such as `espressif32@6.9.0`.
+_PIO_VALUE_RE = re.compile(r"[A-Za-z0-9_.@-]+")
 
 
 def _cap_output(output: str) -> str:
@@ -65,6 +66,18 @@ def _cap_output(output: str) -> str:
     omitted = len(output) - _MAX_TOOLCHAIN_OUTPUT_CHARS
     marker = f"[... {omitted} earlier output characters truncated ...]\n"
     return marker + output[-_MAX_TOOLCHAIN_OUTPUT_CHARS:]
+
+
+def _pio_core_dir() -> Path:
+    """Stable cache for installed PlatformIO platforms/toolchains.
+
+    Per-job HOME/TEMP stay isolated inside the temp project; only the
+    installed toolchain package cache is shared, so builds do not repeat
+    the full platform download on every invocation.
+    """
+    core_dir = Path(tempfile.gettempdir()) / "trinity_pio_core"
+    core_dir.mkdir(parents=True, exist_ok=True)
+    return core_dir
 
 
 def _clean_toolchain_env(project: Path) -> dict[str, str]:
@@ -103,8 +116,8 @@ def _pio_value(value: Any, name: str) -> str:
     """Return a safe PlatformIO scalar or raise a clear caller error."""
     if not isinstance(value, str):
         raise FirmwareError(
-            f"{name} must be a safe token using only letters, digits, '.', '_' or '-'; "
-            "newlines and '=' are not allowed"
+            f"{name} must be a safe token using only letters, digits, '.', '_', "
+            "'@' or '-'; newlines and '=' are not allowed"
         )
     candidate = value
     if (
@@ -116,7 +129,7 @@ def _pio_value(value: Any, name: str) -> str:
     ):
         raise FirmwareError(
             f"invalid {name} {value!r}: allowed characters are letters, digits, "
-            "'.', '_' or '-'; newlines and '=' are rejected; no extra sections"
+            "'.', '_', '@' or '-'; newlines and '=' are rejected; no extra sections"
         )
     return candidate
 
@@ -333,11 +346,14 @@ class FirmwareEngine(BaseEngine):
     # ------------------------------------------------------- generate ---
 
     def execute_generate(self, parameters: dict[str, Any]) -> EngineResult:
-        """Generate a compilable C skeleton for the selected MCU.
+        """Generate a compilable C/C++ skeleton for the selected MCU.
 
         The skeleton wires the configured peripherals into init calls and
         says honestly what is left for the application: vendor SDK init
-        and the superloop body. It carries no placeholder TODO markers.
+        and the superloop body. Under the Arduino framework it provides
+        ``setup()`` / ``loop()`` as a ``.cpp`` translation unit; plain C
+        toolchains get the equivalent ``int main()`` body. It carries no
+        placeholder TODO markers.
         """
         mcu = parameters.get("mcu", DEFAULT_MCU)
         project_id = parameters.get("project_id", "")
@@ -354,10 +370,12 @@ class FirmwareEngine(BaseEngine):
             "/* Trinity firmware skeleton - generated deterministically.",
             f"   MCU: {mcu}. Project: {project_id or '(unnamed)'}",
             f"   Target entry point: {entry_note}.",
-            "   Scope, honestly: this skeleton compiles as plain C and wires",
-            "   the configured peripherals into init calls; vendor SDK driver",
-            "   init (ESP-IDF / STM32 HAL / avr-libc) is deliberately not faked",
-            "   - replace each *_init body with the SDK calls your build uses. */",
+            "   Scope, honestly: this skeleton compiles as plain C for host",
+            "   checks and provides Arduino setup()/loop() when built with",
+            "   framework = arduino; it wires the configured peripherals into",
+            "   init calls, while vendor SDK driver init (ESP-IDF / STM32 HAL /",
+            "   avr-libc) is deliberately not faked - replace each *_init body",
+            "   with the SDK calls your build uses. */",
             "#include <stdbool.h>",
             "#include <stdint.h>",
             "#include <stdio.h>",
@@ -389,16 +407,31 @@ class FirmwareEngine(BaseEngine):
                 "}",
             ])
 
-        lines.extend(["", "int main(void) {"])
-        for feature in features:
-            lines.append(f"    {feature}_init();")
+        init_calls = [f"    {feature}_init();" for feature in features]
         lines.extend([
+            "",
+            "#ifdef ARDUINO",
+            "#include <Arduino.h>",
+            "",
+            "void setup(void) {",
+            *init_calls,
+            "}",
+            "",
+            "void loop(void) {",
+            "    /* application superloop: SDK driver calls and scheduling",
+            "       belong here; the V1 skeleton leaves it empty on purpose */",
+            "}",
+            "",
+            "#else",
+            "int main(void) {",
+            *init_calls,
             "    for (;;) {",
             "        /* application superloop: SDK driver calls and scheduling",
             "           belong here; the V1 skeleton leaves it empty on purpose */",
             "    }",
             "    return 0; /* unreachable; kept for toolchains that require it */",
             "}",
+            "#endif",
         ])
 
         source_text = "\n".join(lines)
@@ -656,19 +689,27 @@ def _run_platformio(
     candidate: dict[str, Any], source_text: str, parameters: dict[str, Any]
 ) -> tuple[int, str]:
     """Run PlatformIO in one temp job dir; cap time + output; scrub env."""
-    platform_name = _pio_value(parameters.get("pio_platform", "espressif32"), "pio_platform")
+    platform_name = _pio_value(
+        parameters.get("pio_platform", "espressif32@6.9.0"), "pio_platform"
+    )
     board = _pio_value(parameters.get("pio_board", "esp32dev"), "pio_board")
     project = Path(tempfile.mkdtemp(prefix="trinity_fw_pio_"))
     try:
         (project / "src").mkdir()
+        # The pinned 6.9.0 platform supports classic ESP32 Arduino without
+        # pulling the RISC-V toolchain that 9.x requires for every board.
+        core_dir = _pio_core_dir()
         (project / "platformio.ini").write_text(
+            "[platformio]\n"
+            f"core_dir = {core_dir}\n"
+            "\n"
             "[env:trinity]\n"
             f"platform = {platform_name}\n"
             f"board = {board}\n"
             "framework = arduino\n",
             encoding="utf-8",
         )
-        (project / "src" / "main.c").write_text(source_text, encoding="utf-8")
+        (project / "src" / "main.cpp").write_text(source_text, encoding="utf-8")
         argv = [*candidate["argv"], "run", "--project-dir", str(project)]
         completed = subprocess.run(  # noqa: S603 - argv from a fixed seam
             argv,

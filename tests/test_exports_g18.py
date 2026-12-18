@@ -30,8 +30,8 @@ def test_firmware_export_downloads_real_zip_with_source_config_and_build_notes()
 
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
         names = archive.namelist()
-        assert names == ["src/main.c", "platformio.ini", "BUILD_NOTES.md"]
-        assert archive.read("src/main.c").decode() == source
+        assert names == ["src/main.cpp", "platformio.ini", "BUILD_NOTES.md"]
+        assert archive.read("src/main.cpp").decode() == source
         assert archive.read("platformio.ini").decode() == pio_config
         assert archive.read("BUILD_NOTES.md").decode() == build_notes
         assert all(info.file_size > 0 for info in archive.infolist())
@@ -42,8 +42,10 @@ def test_firmware_export_generates_real_source_when_not_supplied() -> None:
         response = client.post("/api/exports/firmware-zip", json={"project": "generated", "mcu": "ESP32-WROOM-32"})
     assert response.status_code == 200, response.text
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
-        source = archive.read("src/main.c").decode()
+        source = archive.read("src/main.cpp").decode()
         assert "int main" in source
+        assert "void setup(void)" in source
+        assert "void loop(void)" in source
         assert "Trinity firmware skeleton" in source
         assert archive.read("BUILD_NOTES.md")
         config = archive.read("platformio.ini").decode()

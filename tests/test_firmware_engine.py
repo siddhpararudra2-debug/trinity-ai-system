@@ -73,6 +73,9 @@ def test_generate_has_no_todo_stub_and_real_structure(
     assert "TODO" not in source
     assert "FIXME" not in source
     assert "int main(void) {" in source
+    assert "#ifdef ARDUINO" in source
+    assert "void setup(void) {" in source
+    assert "void loop(void) {" in source
     assert "i2c_init();" in source  # the configured peripheral is wired in
     assert "#define FW_PIN_I2C_SDA 21" in _skeleton(
         engine, pins=[{"name": "GPIO21", "function": "i2c_sda"}]

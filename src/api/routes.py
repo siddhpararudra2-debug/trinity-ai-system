@@ -771,7 +771,7 @@ async def export_firmware_zip(body: dict[str, Any]) -> StreamingResponse:
 
     from src.engines.firmware import _pio_value
 
-    platform_name = _pio_value(body.get("pio_platform") or "espressif32", "pio_platform")
+    platform_name = _pio_value(body.get("pio_platform") or "espressif32@6.9.0", "pio_platform")
     board = _pio_value(body.get("pio_board") or "esp32dev", "pio_board")
     config = body.get("config")
     if not isinstance(config, str) or not config.strip():
@@ -793,7 +793,7 @@ async def export_firmware_zip(body: dict[str, Any]) -> StreamingResponse:
 
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zip_file:
-        zip_file.writestr("src/main.c", source)
+        zip_file.writestr("src/main.cpp", source)
         zip_file.writestr("platformio.ini", config)
         zip_file.writestr("BUILD_NOTES.md", build_notes)
     payload = archive.getvalue()

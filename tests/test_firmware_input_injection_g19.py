@@ -32,6 +32,7 @@ def test_pio_platform_and_board_reject_newlines_equals_and_unsafe_characters(val
 
 def test_safe_values_accepted() -> None:
     assert _pio_value("espressif32", "pio_platform") == "espressif32"
+    assert _pio_value("espressif32@6.9.0", "pio_platform") == "espressif32@6.9.0"
     assert _pio_value("esp32dev", "pio_board") == "esp32dev"
     assert _pio_value("nucleo_f429zi", "pio_board") == "nucleo_f429zi"
     assert _pio_value("esp32-s3-devkitc-1", "pio_board") == "esp32-s3-devkitc-1"

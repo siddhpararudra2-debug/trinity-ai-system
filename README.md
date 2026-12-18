@@ -49,7 +49,7 @@ Production serving (details in `GO_LIVE.md` -> Hosting):
 ## Running tests
 
 ```powershell
-pytest tests/             # 1083 passed, 26 skipped in this environment (see note)
+pytest tests/             # 1084 passed, 26 skipped in this environment (see note)
 python tools/eval/run.py  # 25 PASS / 0 FAIL / 13 SKIP of 38 (with the STEP kernel)
 pytest tests/test_native_gerber.py -q  # real native Gerber export + pcb-tools + renders
 ```
