@@ -7,6 +7,7 @@ on any machine.
 
 from __future__ import annotations
 
+import shutil
 import sys
 from typing import Any
 
@@ -376,11 +377,73 @@ def test_build_reports_pin_conflicts_too(engine: FirmwareEngine) -> None:
     assert any("pin conflict" in e for e in result.result["errors"])
 
 
-def test_real_toolchain_seam_discovers_nothing_here() -> None:
-    # On this machine (no toolchains installed) the real seam must find
-    # nothing and the engine must say so — documents the honest baseline.
+def test_real_toolchain_seam_discovers_only_supported_toolchains() -> None:
+    # Discovery is machine-dependent; the real PlatformIO build test below
+    # skips when PlatformIO is absent instead of asserting a host baseline.
     found = {c["name"] for c in _toolchain_candidates()}
     assert found <= {"pio", "platformio", "gcc", "clang", "cc"}
+
+
+@pytest.mark.skipif(
+    shutil.which("pio") is None and shutil.which("platformio") is None,
+    reason="PlatformIO Core is not installed",
+)
+def test_build_real_platformio_compiles_generated_project() -> None:
+    """Real create -> select_mcu -> configure_peripheral -> generate -> build."""
+    engine = FirmwareEngine()
+    created = engine.execute(
+        "create", {"name": "pio-build", "mcu": "ESP32-WROOM-32"}
+    )
+    assert created.success is True
+    project_id = created.result["project_id"]
+
+    selected = engine.execute("select_mcu", {"mcu": "ESP32-WROOM-32"})
+    assert selected.success is True
+
+    configured = engine.execute(
+        "configure_peripheral",
+        {
+            "mcu": "ESP32-WROOM-32",
+            "peripheral": "i2c",
+            "config": {
+                "instance": 0,
+                "pins": {"sda": "GPIO21", "scl": "GPIO22"},
+            },
+        },
+    )
+    assert configured.success is True
+
+    pins = [
+        {"name": "GPIO21", "function": "i2c_sda"},
+        {"name": "GPIO22", "function": "i2c_scl"},
+    ]
+    generated = engine.execute(
+        "generate",
+        {
+            "mcu": "ESP32-WROOM-32",
+            "project_id": project_id,
+            "features": ["i2c"],
+            "pins": pins,
+        },
+    )
+    assert generated.success is True
+
+    built = engine.execute(
+        "build",
+        {
+            "project_id": project_id,
+            "mcu": "ESP32-WROOM-32",
+            "source_text": generated.result["source_text"],
+            "pins": pins,
+        },
+    )
+    body = built.result
+    assert built.success is True, body
+    assert body["build_status"] == "COMPILED", body
+    assert body["toolchain"] in {"pio", "platformio"}, body
+    assert body["errors"] == [], body
+    assert built.validation is not None
+    assert built.validation.status == "VERIFIED"
 
 
 # ------------------------------------------------- create / configure ----
