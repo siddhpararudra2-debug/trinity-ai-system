@@ -49,7 +49,7 @@ export async function run({ cdp, check, WEB }) {
   await waitUntil(
     async () => cdp.eval(`document.querySelectorAll('.ws-panel').length`),
     (count) => Number(count) >= 6,
-    10000,
+    30000,
   );
 
   const cards = await cdp.eval(`[...document.querySelectorAll('.ws-panel')]

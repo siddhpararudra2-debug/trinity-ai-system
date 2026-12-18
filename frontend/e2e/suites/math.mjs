@@ -17,7 +17,9 @@ export const name = 'math';
 const send = async (cdp, text) => {
   await cdp.eval(`(() => {
     const el = document.querySelector('.chat-input');
-    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set;
+    if (!el) throw new Error('chat input not found');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    if (!setter) throw new Error('chat input value setter not found');
     setter.call(el, ${JSON.stringify(text)});
     el.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
