@@ -118,6 +118,19 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      # Build the export before starting the PowerShell launcher. The launcher
+      # intentionally builds on a cold local start, but doing that inside the
+      # readiness window makes this CI job spend all eight minutes compiling
+      # Next before it ever opens port 8000.
+      - name: Build frontend static export
+        working-directory: frontend
+        shell: pwsh
+        env:
+          TRINITY_STATIC_EXPORT: '1'
+          NEXT_PUBLIC_TRINITY_API_URL: /api
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: npm run build
+
       # windows-latest ships Edge. The suite speaks the DevTools Protocol
       # directly over Node's built-in WebSocket, so there is no Playwright
       # or puppeteer install -- the browser just has to be listening.

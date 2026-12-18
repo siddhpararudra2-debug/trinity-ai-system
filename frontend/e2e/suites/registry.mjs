@@ -1,4 +1,4 @@
-import { goto, sleep, waitUntil } from '../lib.mjs';
+import { goto, waitUntil } from '../lib.mjs';
 
 /**
  * The engine registry as the UI presents it.

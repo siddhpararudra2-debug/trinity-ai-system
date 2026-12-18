@@ -109,6 +109,8 @@ export default function DesignRecordPage() {
       </main>
     );
   }
+
+  async function saveEditedRecord() {
     setBusy(true);
     setError(null);
     setMessage(null);
