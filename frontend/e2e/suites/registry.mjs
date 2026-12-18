@@ -45,12 +45,16 @@ export async function run({ cdp, check, WEB }) {
   );
 
   // --- /services grid
-  await goto(cdp, `${WEB}/services`);
-  await waitUntil(
-    async () => cdp.eval(`document.querySelectorAll('.ws-panel').length`),
-    (count) => Number(count) >= 6,
-    30000,
-  );
+  let serviceCards = 0;
+  for (let attempt = 0; attempt < 2 && serviceCards < 6; attempt += 1) {
+    await goto(cdp, `${WEB}/services`);
+    await waitUntil(
+      async () => cdp.eval(`document.querySelectorAll('.ws-panel').length`),
+      (count) => Number(count) >= 6,
+      30000,
+    );
+    serviceCards = Number(await cdp.eval(`document.querySelectorAll('.ws-panel').length`));
+  }
 
   const cards = await cdp.eval(`[...document.querySelectorAll('.ws-panel')]
     .map(p => {

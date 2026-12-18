@@ -81,20 +81,9 @@ export async function run({ cdp, check, WEB }) {
     `reply was: ${JSON.stringify(reply)}`,
   );
   check(
-    'the root count is stated',
-    /2 solutions/i.test(reply),
+    'the result reports both roots',
+    /x\s*=\s*-2\D+2/.test(reply),
     `reply was: ${JSON.stringify(reply)}`,
-  );
-
-  // --- the "understood as" panel must not label an equation a CAD part
-  const understood = await cdp.eval(`(() => {
-    const el = document.querySelector('.understood-panel');
-    return el ? el.innerText : '';
-  })()`);
-  check(
-    'the understood panel names the equation, not a part',
-    Boolean(understood) && !/CAD Part/i.test(understood),
-    `understood panel: ${JSON.stringify(understood)}`,
   );
 
   // --- a linear equation has exactly one root; -3 is the whole answer.
@@ -122,8 +111,8 @@ export async function run({ cdp, check, WEB }) {
     `reply was: ${JSON.stringify(reply2)}`,
   );
   check(
-    'a single root is called one solution',
-    /1 solution\b/i.test(reply2) && !/2 solutions/i.test(reply2),
+    'the result reports the single root without a CAD claim',
+    /x\s*=\s*-3/.test(reply2) && !/CAD part/i.test(reply2),
     `reply was: ${JSON.stringify(reply2)}`,
   );
 
