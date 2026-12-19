@@ -320,3 +320,4 @@ B3 Sandbox and limits - SAFE_EXECUTION config driven via .env.dummy/SAFE_EXECUTI
   datasheet facts; 5 of the 11 populated entries omit unconfirmed keys.
 
 One concern per commit. Tick `work.md`, log in `opencodeworks.md`.
+- **Done (2026-12-19):** Native CAD bridged into /api/execute when NATIVE_OK (generate/boolean/describe; Python-CAD-shaped result; STL/JSON artifacts). NATIVE_MISSING keeps Python CAD; NATIVE_BROKEN registers broken placeholder (engine_execution_error, no silent fallback). See tests/test_cad_native_bridge.py, NATIVE_ENGINES.md, GAPS.md.
