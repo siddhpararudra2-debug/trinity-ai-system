@@ -94,12 +94,12 @@ def test_research_prompt_collects_document_hits(client) -> None:
     assert "hits from" in body["answer"]
 
 
-def test_design_prompt_runs_fixed_template_and_reports_verification_honestly(
+def test_design_prompt_runs_fixed_template_and_ends_verified(
     client,
 ) -> None:
     body = post_run(client, {"prompt": "Create a 50 mm quadcopter frame"})
 
-    assert body["success"] is False
+    assert body["success"] is True
     assert body["engine"] == "cad"
     assert body["operation"] == "generate"
     assert body["mode"] == "inspect"
@@ -122,7 +122,7 @@ def test_design_prompt_runs_fixed_template_and_reports_verification_honestly(
         "completed",
         "completed",
         "completed",
-        "failed",
+        "completed",
     ]
     assert steps[1]["depends_on"] == ["cad_generate"]
     assert steps[2]["depends_on"] == ["pcb_generate"]
@@ -137,21 +137,14 @@ def test_design_prompt_runs_fixed_template_and_reports_verification_honestly(
 
     verification = steps[3]
     # Verification ran against the PCB step's real placed components via a
-    # {node:...} reference; the bundled parts DB has no datasheets, so the
-    # failure is reported honestly instead of claiming verification passed.
+    # {node:...} reference and resolved both parts from the parts catalog.
     assert verification["parameters"]["components"] == pcb["result"]["components"]
-    assert verification["result"]["verified"] is False
+    assert "part_definitions" not in verification["parameters"]
+    assert verification["result"]["verified"] is True
     assert verification["result"]["total_components"] == 2
-    assert verification["result"]["verified_count"] == 0
-    unverified = verification["result"]["unverified"]
-    assert [item["ref"] for item in unverified] == ["U1", "U2"]
-    # Incomplete datasheets (missing voltage_range, pin_count) are reported honestly:
-    for item in unverified:
-        reason = item["reason"]
-        # Each unverified part should report a reason about a check that could not run,
-        # rather than a fabricated pass. The reasons reference the part type and the missing check.
-        assert "esp32" in reason or "regulator" in reason
-        assert "no valid" in reason  # reports which check could not be run
+    assert verification["result"]["verified_count"] == 2
+    assert verification["result"]["unverified"] == []
+    assert verification["validation"]["status"] == "VERIFIED"
 
     assert len(body["files"]) == 3
     for artifact in body["files"]:
@@ -169,10 +162,9 @@ def test_design_prompt_runs_fixed_template_and_reports_verification_honestly(
     }
     assert body["docs"] == []
     assert body["errors"] == []
-    assert "completed with failures" in body["answer"]
+    assert "completed with failures" not in body["answer"]
     assert "verification_verify" in body["answer"]
-    # The answer reports the honest verification failure with real per-part reasons:
-    assert "completed with failures" in body["answer"]
+    assert "2/2 verified" in body["answer"]
 
 
 def test_pcb_prompt_starts_fixed_template_at_pcb(client) -> None:
@@ -192,15 +184,15 @@ def test_pcb_prompt_starts_fixed_template_at_pcb(client) -> None:
     assert [step["status"] for step in body["steps"]] == [
         "completed",
         "completed",
-        "failed",
+        "completed",
     ]
-    assert body["success"] is False
+    assert body["success"] is True
     verification = body["steps"][2]
+    assert verification["result"]["verified"] is True
     assert verification["result"]["total_components"] == 2
-    assert [item["part_type"] for item in verification["result"]["unverified"]] == [
-        "esp32",
-        "regulator",
-    ]
+    assert verification["result"]["verified_count"] == 2
+    assert verification["result"]["unverified"] == []
+    assert "2/2 verified" in body["answer"]
 
 
 def test_firmware_prompt_runs_single_step(client) -> None:

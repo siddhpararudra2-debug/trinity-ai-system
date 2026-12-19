@@ -114,3 +114,70 @@ def test_parts_database_is_the_fallback_source() -> None:
         parts_database={"testmcu": {"datasheet": _datasheet()}},
     )
     assert result.success is True, result.result
+
+
+def test_catalog_aliases_resolve_to_one_entry() -> None:
+    import src.engines.verification as verification
+
+    db = verification._parts_database()
+    assert db["esp32"] is db["esp32-wroom-32"]
+    assert db["esp32"]["id"] == "p-mcu-001"
+
+    engine = VerificationEngine()
+    result = engine.execute(
+        "verify",
+        {
+            "components": [
+                {
+                    "ref": "U1",
+                    "value": "esp32",
+                    "part": "esp32",
+                    "footprint": "esp32",
+                    "pins": [],
+                },
+                {
+                    "ref": "U2",
+                    "value": "ESP32-WROOM-32",
+                    "package": "ESP32-WROOM-32",
+                },
+            ]
+        },
+    )
+    assert result.success is True, result.result
+    assert result.result["verified_count"] == 2
+    assert result.result["unverified"] == []
+
+
+def test_part_with_no_datasheet_fails_with_clear_reason() -> None:
+    unknown = _run(_component(value="NoSuchPart", part_type="NoSuchPart"))
+    assert unknown.success is False
+    assert unknown.validation is not None and unknown.validation.status == "FAILED"
+    assert unknown.result["unverified"][0]["reason"] == (
+        "No datasheet found for part type 'NoSuchPart'"
+    )
+
+    # A real catalog entry without datasheet facts fails with the same clear
+    # reason instead of claiming a pass.
+    missing = _run(
+        {
+            "ref": "U9",
+            "value": "STM32 Nucleo-64 dev board",
+            "part_type": "STM32 Nucleo-64 dev board",
+            "footprint": "board",
+        }
+    )
+    assert missing.success is False
+    assert missing.result["unverified"][0]["reason"] == (
+        "No datasheet found for part type 'STM32 Nucleo-64 dev board'"
+    )
+
+
+def test_non_generic_footprint_is_still_compared_to_datasheet_package() -> None:
+    result = _run(
+        _component(package=None, footprint="QFN48"),
+        part_definitions={"TestMCU": {"datasheet": _datasheet()}},
+    )
+    assert result.success is False
+    assert "package 'QFN48' does not match datasheet package 'QFN32'" in (
+        result.result["unverified"][0]["reason"]
+    )

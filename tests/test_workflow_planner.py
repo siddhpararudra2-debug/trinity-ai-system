@@ -44,6 +44,8 @@ def test_design_template_threads_real_outputs() -> None:
     assert verify["parameters"]["components"] == (
         "{node:pcb_generate}.result.components"
     )
+    # Datasheet facts come from the parts catalog, not planner-local copies.
+    assert "part_definitions" not in verify["parameters"]
 
 
 def test_cad_routed_parameters_reach_the_cad_step() -> None:

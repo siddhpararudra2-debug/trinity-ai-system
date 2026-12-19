@@ -79,7 +79,7 @@ def _part_name(component: dict[str, Any]) -> str:
 
 
 def _parts_database() -> dict[str, Any]:
-    """Raw parts-catalog entries, keyed by id/name/BOM value when readable."""
+    """Raw parts-catalog entries, keyed by id/name/BOM value/alias when readable."""
     path = Path(__file__).resolve().parents[1] / "parts" / "parts.json"
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
@@ -89,9 +89,13 @@ def _parts_database() -> dict[str, Any]:
     for entry in raw.get("parts", []) if isinstance(raw, dict) else []:
         if not isinstance(entry, dict):
             continue
-        for key in (entry.get("id"), entry.get("name"), entry.get("bom_value")):
-            if key:
-                db[str(key).strip().lower()] = entry
+        keys: list[Any] = [entry.get("id"), entry.get("name"), entry.get("bom_value")]
+        aliases = entry.get("aliases")
+        if isinstance(aliases, list):
+            keys.extend(aliases)
+        for key in keys:
+            if isinstance(key, str) and key.strip():
+                db[key.strip().lower()] = entry
     return db
 
 
@@ -145,7 +149,11 @@ def _datasheet_issues(component: dict[str, Any], part_def: dict[str, Any]) -> li
         issues.append(f"Datasheet for '{part_type}' has no valid pin count")
     else:
         component_pin_count = _num(component.get("pin_count"))
-        if component_pin_count is None and isinstance(component.get("pins"), list):
+        if (
+            component_pin_count is None
+            and isinstance(component.get("pins"), list)
+            and component["pins"]
+        ):
             component_pin_count = float(len(component["pins"]))
         if component_pin_count is not None and int(component_pin_count) != int(pin_count):
             issues.append(
@@ -163,7 +171,20 @@ def _datasheet_issues(component: dict[str, Any], part_def: dict[str, Any]) -> li
     if not package:
         issues.append(f"Datasheet for '{part_type}' has no package")
     else:
-        component_package = str(component.get("package") or component.get("footprint") or "").strip()
+        explicit_package = str(component.get("package") or "").strip()
+        footprint = str(component.get("footprint") or "").strip()
+        component_package = explicit_package or footprint
+        if component_package and not explicit_package:
+            # The fallback PCB generator copies the part token into `footprint`
+            # (e.g. value/part/footprint == "esp32"). That is a placement
+            # placeholder, not a package claim, so it is not compared.
+            part_tokens = {
+                _norm(component.get(key))
+                for key in ("part_type", "part", "value", "type")
+                if _norm(component.get(key))
+            }
+            if _norm(footprint) in part_tokens:
+                component_package = ""
         if component_package and _norm(component_package) != _norm(package):
             issues.append(
                 f"Component package '{component_package}' does not match datasheet package '{package}'"

@@ -16,23 +16,6 @@ _DESIGN_ENGINES = frozenset({"cad", "pcb"})
 
 _DEFAULT_PCB_COMPONENTS = [{"part": "esp32"}, {"part": "regulator"}]
 
-# Datasheet entries keyed by part type, used by VerificationEngine._definition_for()
-# when part_definitions are supplied. Values taken from the repo (parts.json
-# bom_package / PCB footprint definitions). Omitted values are intentional:
-# the verification report will note which checks could not be run.
-_PART_DEFINITIONS: dict[str, Any] = {
-    "esp32": {
-        "datasheet": {
-            "package": "breakout",  # parts.json p-mcu-001 bom_package
-        }
-    },
-    "regulator": {
-        "datasheet": {
-            "package": "TO-220",  # parts.json p-power-002 bom_package (7805 regulator)
-        }
-    },
-}
-
 
 def _step(step_id, engine, operation, parameters, *, depends_on=None, status="pending"):
     return {
@@ -58,8 +41,8 @@ def _design_template(routed):
 
     The routed engine decides where the template starts; the remaining steps
     are fixed. Output threading is real: the verification step consumes the
-    PCB components the PCB step produced, and includes part_definitions
-    so the verification engine can find datasheet data.
+    PCB components the PCB step produced; datasheet facts come from the parts
+    catalog.
     """
     engine, operation, parameters = _routed_call(routed)
     steps: list[dict[str, Any]] = []
@@ -127,9 +110,6 @@ def _design_template(routed):
                 # Real output threading: verify the components the PCB step
                 # actually placed instead of fabricating a component list.
                 "components": "{node:pcb_generate}.result.components",
-                # Supply part_definitions so the verification engine can
-                # resolve datasheet data for the parts the PCB places.
-                "part_definitions": _PART_DEFINITIONS,
             },
             depends_on=["firmware_generate"],
         )
