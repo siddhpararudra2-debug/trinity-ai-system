@@ -1332,3 +1332,46 @@ One concern per commit. Tick `work.md`, log in `opencodeworks.md`.
   while all fallback tests run; full suite 841 passed / 26 skipped,
   `ruff check src tests` clean. Not verified: semantic paraphrase quality
   itself — only the fallback path was executable on this machine.
+
+
+### Datasheet-backed verification + verified default flow (2026-12-19)
+
+- [x] **Parts catalog is the single datasheet home.** Recorded the
+  baseline `POST /api/run` "Create a 50 mm quadcopter frame" failure
+  (0/2 verified: `U1` esp32, `U2` regulator missing voltage range/pin
+  count and package mismatch from planner-local data). `parts.json`
+  entries now accept optional `aliases` and `datasheet`
+  (`voltage_range_v`, `pin_count`, `package`); `catalog.py` validates
+  and preserves them (strict keys, finite min<=max range, positive int
+  pin count, non-empty package, non-empty unique aliases) and
+  `tests/test_parts_catalog_datasheets.py` covers acceptance and
+  rejection.
+- [x] **Coverage: reference parts first, then router defaults.** Filled
+  confirmed facts for reference-library parts (ESP32-WROOM-32,
+  STM32F407, MP1584, 10uF 1206 capacitor, 1k/2k2 R1206 resistors) and
+  router default parts (esp32, regulator, imu, resistor, capacitor,
+  LED); added three catalog entries (`p-mcu-021`, `p-passive-021`,
+  `p-passive-022`) with matching unpriced `tools/parts/prices.csv`
+  rows (165 total). Unknown facts are omitted, never guessed: 11/165
+  entries carry datasheet facts (6 complete, 5 partial). The full
+  remaining-coverage list is in `GAPS.md` ("Datasheet coverage gaps
+  (2026-12-19)").
+- [x] **Verification lookup + planner cleanup.** `VerificationEngine`
+  indexes catalog aliases (so `esp32` and `ESP32-WROOM-32` resolve to
+  `p-mcu-001`), does not treat empty `pins: []` as a 0-pin claim, and
+  does not compare generic PCB fallback footprints equal to the part
+  token (`esp32`, `regulator`); non-generic footprints and explicit
+  packages are still compared. `workflow_planner.py` drops
+  `_PART_DEFINITIONS` and no longer supplies `part_definitions`, so
+  datasheet facts come only from `parts.json`. Default `POST /api/run`
+  now ends VERIFIED with 2/2 components; tests cover the verified
+  default flow, alias resolution, non-generic package mismatch, and
+  clear `No datasheet found for part type '<name>'` failures.
+- [x] **Checks.** Full pytest 1095 passed / 26 skipped; `ruff check .`
+  clean; `npx tsc --noEmit -p frontend/tsconfig.json` clean;
+  `npm run build:chat` clean; frontend source eslint clean
+  (`eslint app components lib e2e playwright.config.ts next.config.ts
+  global-setup.ts eslint.config.mjs`; plain `eslint .` also scans the
+  gitignored generated `frontend/playwright-report/` artifacts, so the
+  tracked source paths were linted); `npm run build` (Next) succeeded;
+  `git diff --check` clean.

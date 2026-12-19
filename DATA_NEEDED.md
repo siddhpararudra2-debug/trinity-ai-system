@@ -17,7 +17,7 @@ offline-RAG work (`feat(rag): offline embeddings...`), not a G14/G15 audit.
 ### G14 - parts prices
 
 - **What the data is:** one INR price per part id already listed in
-  `src/engines/parts/parts.json` (162 parts: MCUs, passives, sensors, power,
+  `src/engines/parts/parts.json` (165 parts: MCUs, passives, sensors, power,
   connectors, etc.). The base catalog carries names, categories, BOM values and
   packages; it deliberately has no verified prices.
 - **Real data file:** `data/g14.json`.

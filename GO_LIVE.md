@@ -3,15 +3,16 @@
 Everything below is **verified evidence from the current build**, followed by
 the items still open before a real production launch.
 
-## Verified in this build (dummy mode, as of 2026-12-18)
+## Verified in this build (dummy mode, as of 2026-12-19)
 
 - **One prompt, whole pipeline** — `python tools/e2e_smoke.py` drives it over
   the public API: `POST /api/requirements/execute` (single-domain routing),
   `POST /api/workflows/execute` (math → CAD → PCB → firmware → PCB export →
   verification), `GET /api/projects/{id}/inspect`, and artifact downloads.
   Result: 18/18 artifacts downloadable (STL/GLB/JSON + 15 PCB
-  gerber/drill files). The verification node truthfully reports UNVERIFIED —
-  no datasheets exist in dummy data yet.
+  gerber/drill files). The verification node reports the connector
+  honestly as UNVERIFIED because it has no catalog datasheet (the ESP32
+  component now resolves from `parts.json`).
 - **10 engines registered**: math, cad, pcb, firmware, verification, vision,
   research, simulation, robotics, crosscheck. On a machine without the
   native binary, pcb and firmware run as real Python fallbacks (no status
@@ -19,7 +20,7 @@ the items still open before a real production launch.
   compilable C skeleton, validates pins/peripherals against an MCU
   database, and reports `COMPILED` only from a real toolchain run —
   otherwise `"static check only, not compiled"`.
-- **Full pytest suite (this environment): 1084 passed / 26 skipped** (environment-gated: live LLM API keys, missing `Trinity.exe`, STEP kernel / pypdf extras). With `[cad]`+`[vision]` extras the baseline is 823 passed / 24 skipped; without extras 805 passed / 42 skipped. The six LLM transport contract tests require the declared `openai`/`anthropic` SDKs.
+- **Full pytest suite (this environment): 1095 passed / 26 skipped** (environment-gated: live LLM API keys, missing `Trinity.exe`, STEP kernel / pypdf extras). With `[cad]`+`[vision]` extras the baseline is 823 passed / 24 skipped; without extras 805 passed / 42 skipped. The six LLM transport contract tests require the declared `openai`/`anthropic` SDKs.
 - **Eval baseline saved** at `data/eval/results.json`
   (`python -m tools.eval.run`, environment-conditional):
   **25 PASS / 0 FAIL / 13 SKIP of 38** with the STEP kernel installed;
@@ -44,12 +45,27 @@ the items still open before a real production launch.
   client today; `LLM_MODEL_NAME` is only a fallback model name.
 
 ## Datasheets
-- Parts databases (India fabs, reference designs) use local JSON data files
-  with no datasheet references yet — that is why the verification engine
-  reports UNVERIFIED with reasons rather than a fake pass.
-- Real manufacturer datasheets would replace `data/reference/library/` and
-  `data/india_parts.json`; swap via `REF_DESIGN_LIBRARY_PATH` etc. in
-  `.env.dummy`.
+- Datasheet facts live in `src/engines/parts/parts.json` on each catalog
+  entry as optional `aliases` and a `datasheet` object holding only
+  `voltage_range_v` (`[min, max]`), `pin_count`, and `package`. Unknown
+  values are omitted rather than invented, and verification reports the
+  check that could not run. `src/engines/parts/catalog.py` validates these
+  fields strictly.
+- Coverage: 11 of 165 entries carry datasheet facts (6 complete, 5 partial
+  with unconfirmed keys omitted). Reference-design parts (ESP32-WROOM-32,
+  STM32F407, MP1584, 10uF 1206 capacitor, 1k/2k2 R1206 resistors) and
+  router default parts (esp32, regulator, imu, resistor, capacitor, LED)
+  are covered. The default `POST /api/run` design prompt ("Create a 50 mm
+  quadcopter frame") now ends VERIFIED with 2/2 components.
+- Verification lookup resolves catalog ids, names, BOM values and aliases
+  to one entry (for example `esp32` and `ESP32-WROOM-32` both resolve to
+  `p-mcu-001`); the planner no longer carries local part definitions.
+  Remaining entries fail with a clear "No datasheet found for part type"
+  reason until confirmed facts are added. The full list of gaps is in
+  `GAPS.md` under "Datasheet coverage gaps (2026-12-19)".
+- Existing `data/reference/library/` records and `data/india_parts.json`
+  remain separate data fixtures; swap paths via `REF_DESIGN_LIBRARY_PATH`
+  etc. in `.env.dummy` if needed.
 
 ## Windows fixture run (native binary)
 - pcb and firmware run as real Python fallbacks (no status label);

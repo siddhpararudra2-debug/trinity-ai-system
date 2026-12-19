@@ -4,7 +4,7 @@
 
 Trinity is an AI-assisted hardware design system for embedded systems development. It integrates CAD, PCB, and firmware tools into a unified workflow with an LLM-independent core: deterministic engines grade their own outputs, a strict 38-prompt eval set guards against regressions, and every unverifiable claim is refused with a stated reason instead of a fake pass.
 
-## Current status (counts as of 2026-12-18)
+## Current status (counts as of 2026-12-19)
 
 - **Backend**: 10 engines registered — math, cad, pcb, firmware, verification, vision, research, simulation, robotics, crosscheck. Without the native binary, pcb, firmware, simulation, robotics, vision and research run real Python fallbacks (no status label): pcb places, routes and design-checks a board; firmware validates pins/peripherals against an MCU database and labels builds `COMPILED` only when a real toolchain ran, else `"static check only, not compiled"`. The native bridge is still preferred whenever `Trinity.exe` exists.
 - **Built** (M20–M33 + Stage 14/15 items landed): design record + cross-checks + verified report, data layer + schema migration, projects/snapshots and BOM flows (CSV, priced CSV, XLSX), reference library, India parts catalog, JWT accounts, billing (plans, GST, signed deduped webhooks), trust pages, per-day plans & limits, single/multi-domain router, eval runner with `--require-native` enforcement, and Stage 14's A1–A7 / B1–B3 work (XLSX BOM, enclosure lid, eval fixtures, CAD audit, RAG retrieval, deterministic router, explain/fix, native audit, workers, sandbox). Stage 15 items 1-2 landed real PCB and firmware Python fallbacks; fix mode and offline embeddings are implemented (see below).
@@ -49,7 +49,7 @@ Production serving (details in `GO_LIVE.md` -> Hosting):
 ## Running tests
 
 ```powershell
-pytest tests/             # 1084 passed, 26 skipped in this environment (see note)
+pytest tests/             # 1095 passed, 26 skipped in this environment (see note)
 python tools/eval/run.py  # 25 PASS / 0 FAIL / 13 SKIP of 38 (with the STEP kernel)
 pytest tests/test_native_gerber.py -q  # real native Gerber export + pcb-tools + renders
 ```
@@ -65,6 +65,7 @@ pytest tests/test_native_gerber.py -q  # real native Gerber export + pcb-tools +
 ## Conventions
 
 - **Convention 9**: parts carry `bom_value`, `bom_package`, `source` (required with a price), `price_note` (required when null).
+- **Datasheet facts**: `src/engines/parts/parts.json` entries carry optional `aliases` and `datasheet` (`voltage_range_v`, `pin_count`, `package`); omitted facts are reported as checks that could not run. Verification resolves aliases such as `esp32` and `ESP32-WROOM-32` to one entry, and the default `cad_pcb_firmware_verify` `/api/run` flow ends VERIFIED (2/2) from catalog data. 11 of 165 entries currently carry datasheet facts (6 complete, 5 partial); remaining gaps are listed in `GAPS.md`.
 - **Price stale after 90 days**: label it, never hide it. Totals say "N of M lines priced".
 
 ## API

@@ -287,4 +287,36 @@ B3 Sandbox and limits - SAFE_EXECUTION config driven via .env.dummy/SAFE_EXECUTI
   installed on this machine, so those tests skip; only the fallback path
   was executed here.
 
+### Datasheet coverage + verified default flow (2026-12-19)
+
+- [x] Recorded the default-flow baseline: `POST /api/run` with
+  "Create a 50 mm quadcopter frame" returned `success: false`, template
+  `cad_pcb_firmware_verify`, verification `failed` with 0/2 verified
+  (`U1` esp32, `U2` regulator; missing voltage range/pin count and
+  planner-supplied package mismatches).
+- [x] Inventoried every emittable part: router `_PCB_PARTS`
+  (`esp32`, `imu`, `regulator`, `resistor`, `capacitor`, `led`), planner
+  defaults (`esp32`, `regulator`) and reference-library parts
+  (`ESP32-WROOM-32`, `ESP32-WROOM-32E`, `STM32F407`, `MP1584`, `10uF`,
+  `1k`, `2k2`).
+- [x] Made `src/engines/parts/parts.json` the single datasheet home:
+  optional `aliases` and `datasheet` (`voltage_range_v`, `pin_count`,
+  `package`) validated strictly in `src/engines/parts/catalog.py`;
+  malformed facts/aliases rejected (`tests/test_parts_catalog_datasheets.py`).
+- [x] Filled only confirmed facts: reference-design parts first, then
+  router defaults; added `p-mcu-021`, `p-passive-021`, `p-passive-022`
+  and matching `tools/parts/prices.csv` rows (165 ids); unknown facts
+  omitted so verification reports the check that could not run.
+- [x] Verification resolves aliases (`esp32` and `ESP32-WROOM-32` ->
+  `p-mcu-001`), ignores generic part-token footprints and empty `pins: []`;
+  planner `_PART_DEFINITIONS` and `part_definitions` removed; default
+  `POST /api/run` flow now returns `success: true`, 4/4 steps
+  `completed`, verification `verified: true` 2/2.
+- [x] Tests and checks: full `pytest` 1095 passed / 26 skipped,
+  `ruff check .`, frontend `tsc --noEmit`, source `eslint`,
+  `next build`, `build:chat`, `git diff --check` clean.
+- [x] Remaining datasheet gaps recorded in `GAPS.md` under
+  "Datasheet coverage gaps (2026-12-19)": 154 of 165 entries have no
+  datasheet facts; 5 of the 11 populated entries omit unconfirmed keys.
+
 One concern per commit. Tick `work.md`, log in `opencodeworks.md`.
