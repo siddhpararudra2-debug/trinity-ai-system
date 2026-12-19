@@ -1375,3 +1375,29 @@ One concern per commit. Tick `work.md`, log in `opencodeworks.md`.
   gitignored generated `frontend/playwright-report/` artifacts, so the
   tracked source paths were linted); `npm run build` (Next) succeeded;
   `git diff --check` clean.
+
+## 2026-12-19 — CAD/PCB/Gerber attachment parsing in /api/run
+
+**Intent:** Make `POST /api/run` parse CAD/PCB/Gerber/drill attachments (not store-only), reuse existing engines, expose parsed facts to the answer and planner starting design.
+
+**What changed**
+- `src/engines/cad/parse.py` + `CADEngine.parse`: STEP/STP parsed via OCP `STEPControl_Reader` (unit MM, `TransferRoots`/`OneShape`), STL via `StlAPI_Reader`; reports bounding box, size_mm, solid/shell/face counts (STL also triangle_count). Kernel-gated by `src.engines.cad.step.kernel_info()`; missing kernel raises `CapabilityUnavailableError` with `details.code=CAD_KERNEL_UNAVAILABLE`. Corrupt/empty/unsupported suffixes raise clear `RequestValidationError`.
+- `src/engines/pcb/parse.py` + `PcbEngine.parse`: KiCad `.kicad_pcb` S-expression parse (Edge.Cuts outline bbox/size, layers/thickness, footprint refs/values/footprints/positions/nets); Gerber `.gtl/.gbl/.gts/.gbs/.gto/.gko` FS/MO/coordinate extent parse with layer mapping (F.Cu/B.Cu/F.Mask/B.Mask/F.SilkS/Edge.Cuts); Excellon `.drl` METRIC/INCH/TZ/LZ tool+coordinate parse (holes/tools/extent). Pure Python, no native binary.
+- `src/models/engine_contracts.py`: added `CadParseRequest`/`PcbParseRequest` (`path` or `artifact_id`, model_validator) and wired into CAD/PCB unions.
+- `src/intelligence/run.py`: `_process_attachments` now parses CAD/PCB/Gerber/drill attachments, appends factual answer lines, records attachment errors with artifact/engine/operation provenance, and returns a `starting_design` candidate (KiCad PCB > Gerber/drill aggregate > CAD). Gerber/drill aggregate reports layer set and Edge.Cuts outline (or union extent with explicit no-Edge.Cuts note). Kernel-missing CAD reports `not parsed — needs CAD kernel (OpenCascade/OCP)`.
+- `src/intelligence/intent_planner.py` / `workflow_planner.py`: when prompt asks to use the attached file, pass `starting_design`; rule routing/explicit engine/invalid-mode behavior preserved. Fallback (inspect, no explicit engine, routing failed): KiCad -> `pcb.generate` seeded with board/components, Gerber-only -> `pcb.parse` single-engine, CAD -> `cad.parse` single-engine. `parse` operations on cad/pcb use `single_engine` template (no fabricated verify chain).
+- `src/api/routes.py` + `chat-ui/chatbot.ui.html` + `tests/test_uploads.py`: allow `.gtl/.gbl/.gts/.gbs/.gto/.gko` attachment uploads/picker (5 MB limit unchanged).
+
+**Unsupported / not parsed (stored only, reason)**
+- `.iges/.igs` — no IGES CAD parser wired (CAD parse supports STEP/STP/STL only).
+- `.dwg/.dxf` — no 2D CAD parser.
+- `.3mf/.obj/.f3d/.scad/.3dm/.3ds/.sldprt/.sldasm` — no mesh/CAD import parser wired.
+- `.kicad_sch/.kicad_mod/.brd/.sch/.pcb/.pcbdoc/.schdoc` — no schematic/alternate PCB format parser.
+- `.gbr/.ger` generic Gerber — ambiguous layer mapping without explicit extension convention.
+- `.ipc2581` — no IPC-2581 parser.
+
+**Checks**
+- `python -m pytest tests/test_cad_parse.py tests/test_pcb_parse.py tests/test_engine_contracts.py tests/test_engine_contract_endpoints.py tests/test_run_attachments.py tests/test_llm_intent_plan_seam.py tests/test_workflow_planner.py -q` (targeted) green during implementation.
+- `python -m pytest -q` → 1168 passed, 26 skipped.
+- `python -m ruff check src tests packaging` → All checks passed.
+- Frontend `npx tsc --noEmit -p tsconfig.json` (frontend) exited clean (no output); `npm run lint` in frontend fails on generated `playwright-report/**` bundle artifacts (pre-existing/generated, not this change).
