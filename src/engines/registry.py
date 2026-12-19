@@ -62,12 +62,21 @@ def bootstrap_engines() -> None:
     from src.engines.vision.engine import VisionEngine
 
     registry.register(MathEngine())
-    registry.register(CADEngine())
     # Three-state resolution: a file that exists but cannot boot is BROKEN,
     # not MISSING. Only a successful probe earns the bridge registrations;
     # a broken host gets truthful placeholders instead of silent fallbacks.
     native = native_status()
     bridged = NATIVE_ENGINES if native.state == NATIVE_OK else {}
+
+    # CAD: bridge only when NATIVE_OK. Keep Python CAD when NATIVE_MISSING.
+    # When NATIVE_BROKEN, register a broken placeholder (no silent fallback).
+    if "cad" in bridged:
+        registry.register(NativeBridgeEngine("cad", NATIVE_ENGINES["cad"]))
+    elif native.state == NATIVE_BROKEN and "cad" in NATIVE_ENGINES:
+        registry.register(NativeBrokenEngine("cad", native))
+    else:
+        registry.register(CADEngine())
+
     for name, capabilities in (
         ("pcb", ["inspect", "validate", "generate", "export"]),
         ("firmware", ["create", "build", "test", "compile"]),

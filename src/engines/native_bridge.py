@@ -108,6 +108,9 @@ NATIVE_ENGINES: dict[str, list[str]] = {
     "research": ["search"],
     "simulation": ["simulate", "simulate_spring_chain"],
     "robotics": ["kinematics", "trajectory_plan"],
+    # CAD is bridged only when the native host is NATIVE_OK (see registry).
+    # Result is normalized onto the Python CAD shape in execute().
+    "cad": ["generate", "boolean", "describe"],
 }
 
 # Python op -> native op. Scaffolds never had parameter contracts, so each
@@ -163,6 +166,11 @@ OP_MAP: dict[str, dict[str, str]] = {
         "image_stats": "image_statistics",
         "image_contours": "extract_contours",
         "image_match_features": "match_features",
+    },
+    "cad": {
+        "generate": "generate",
+        "boolean": "boolean",
+        "describe": "describe",
     },
 }
 
@@ -877,19 +885,63 @@ class NativeBridgeEngine(BaseEngine):
             if isinstance(raw_errors, list)
             else []
         )
+        result = (
+            dict(envelope["result"])
+            if isinstance(envelope.get("result"), dict)
+            else {}
+        )
+        result = self._normalize_result(operation, parameters, result)
         return EngineResult(
             success=bool(envelope.get("success", False)),
             engine=self.name,
             operation=operation,
-            result=(
-                dict(envelope["result"])
-                if isinstance(envelope.get("result"), dict)
-                else {}
-            ),
+            result=result,
             pending_artifacts=pending,
             validation=_map_validation(envelope),
             errors=errors,
         )
+
+    def _normalize_result(
+        self, operation: str, parameters: dict[str, Any], result: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Map native CAD output onto the Python CAD result shape.
+
+        The UI/artifact path expects Python CAD keys (type/spec/triangle_count/
+        bounding_box_mm). Native CAD already returns the geometry facts; we add
+        the spec envelope so the shape matches without inventing geometry.
+        """
+        if self.name != "cad" or not isinstance(result, dict):
+            return result
+        out = dict(result)
+        if operation == "generate":
+            part_type = str(parameters.get("type") or out.get("type") or "")
+            spec_params = parameters.get("parameters") or {}
+            if not isinstance(spec_params, dict):
+                spec_params = {}
+            spec = out.get("spec")
+            if not isinstance(spec, dict):
+                spec = {"type": part_type, "units": "mm", "parameters": dict(spec_params)}
+                # Best-effort normalization to match Python IR shape (floats).
+                try:
+                    from src.engines.cad.parts import get_part  # noqa: PLC0415
+
+                    ir = get_part(part_type).ir_class.from_request(spec_params)
+                    spec = ir.to_dict()
+                except Exception:  # noqa: BLE001 - keep native result if normalization fails
+                    pass
+                out["spec"] = spec
+            out.setdefault("type", part_type)
+        elif operation == "boolean":
+            spec = out.get("spec")
+            if not isinstance(spec, dict):
+                out["spec"] = {
+                    "type": "boolean",
+                    "mode": parameters.get("mode"),
+                    "a": parameters.get("a"),
+                    "b": parameters.get("b"),
+                }
+            out.setdefault("type", "boolean")
+        return out
 
     def _resolve_inputs(
         self, operation: str, parameters: dict[str, Any]
