@@ -1401,3 +1401,22 @@ One concern per commit. Tick `work.md`, log in `opencodeworks.md`.
 - `python -m pytest -q` → 1168 passed, 26 skipped.
 - `python -m ruff check src tests packaging` → All checks passed.
 - Frontend `npx tsc --noEmit -p tsconfig.json` (frontend) exited clean (no output); `npm run lint` in frontend fails on generated `playwright-report/**` bundle artifacts (pre-existing/generated, not this change).
+
+## 2026-12-19 — Mixed prompt deterministic routing (no LLM)
+
+**Intent:** Make mixed prompts like "Solve ..., design ..., generate PCB ..., create firmware ..." run all steps without an LLM; keep `llm_parse_intent_and_plan` seam intact.
+
+**What changed**
+- `src/intelligence/router.py`: added deterministic splitter (`_split_prompt_pieces` / `route_mixed_prompt`) that splits on domain verbs/conjunctions, routes each piece with existing rules, preserves order, and returns named unrouted pieces with reasons (never guessed). Single-domain `route_prompt` behavior preserved.
+- `src/intelligence/workflow_planner.py`: added `mixed_prompt` template that builds ordered steps from routed pieces and marks dependencies (`firmware` depends on last `pcb`; `verification` depends on everything; verification components threaded from PCB when present).
+- `src/intelligence/run.py`: surfaces unrouted pieces as named errors/answer lines; execution still uses existing step loop (same step shape as `/api/workflows/execute`), no second executor.
+- `data/eval/mixed_prompts.json`: 16 mixed prompts with expected engines/template/unrouted counts (reused eval data area).
+- `tests/test_mixed_prompt_routing.py`: one test per sample prompt plus ordering, dependency, and unrouted-part tests.
+- `docs/LLM_INTEGRATION.md`: documents splitter as no-LLM path and LLM replacement point.
+
+**Checks**
+- `python -m pytest tests/test_mixed_prompt_routing.py tests/test_router_rules.py tests/test_workflow_planner.py tests/test_run_endpoint.py -q` → 97 passed.
+- `python tools/eval/run.py` → 25 PASS / 0 FAIL / 13 SKIP of 38 (no regressions).
+- `python -m pytest -q` → 1189 passed, 26 skipped.
+- `python -m ruff check src tests packaging` → All checks passed.
+- Frontend `npx tsc --noEmit -p tsconfig.json` (frontend) clean (no output); `npm run lint` (frontend) fails on pre-existing generated `playwright-report/**` bundle artifacts (not this change).

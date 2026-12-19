@@ -152,3 +152,8 @@ manual check still advised: upload one fixture to an online Gerber viewer and a 
 - Missing CAD kernel is reported honestly as `not parsed - needs CAD kernel (OpenCascade/OCP) (capability_unavailable: CAD_KERNEL_UNAVAILABLE...)`; corrupt/empty/unsupported files report clear request-validation errors and mark the run unsuccessful.
 - When the prompt asks to use the attached file, parsed design facts are passed to the planner as `starting_design` (KiCad PCB -> seeded `pcb.generate` design template; Gerber-only -> `pcb.parse` single-engine inspection; CAD -> `cad.parse` single-engine inspection). Parsed facts are also appended to the run answer.
 - Unsupported/still-not-parsed attachment types (stored only, with reason): `.iges/.igs` (no IGES CAD parse wired), `.dwg/.dxf` (no 2D CAD parser), `.3mf/.obj/.f3d/.scad/.3dm/.3ds/.sldprt/.sldasm` (no mesh/CAD importer wired), `.kicad_sch/.kicad_mod/.brd/.sch/.pcb/.pcbdoc/.schdoc` (no schematic/alternate PCB parser), `.gbr/.ger` generic Gerber (ambiguous layer mapping), `.ipc2581` (no IPC-2581 parser).
+
+## Mixed-prompt deterministic routing (2026-12-19)
+
+- Rule-based `/api/run` path now splits mixed prompts on domain verbs/conjunctions, routes each piece with existing deterministic rules, keeps user order, and plans mixed steps with dependencies (firmware depends on PCB; verification depends on everything). Unrouted pieces are returned named with reason (never guessed).
+- `llm_parse_intent_and_plan` seam remains intact; LLM can replace splitter/planner there (see `docs/LLM_INTEGRATION.md`).
