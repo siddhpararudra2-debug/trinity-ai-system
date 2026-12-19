@@ -26,6 +26,7 @@ from src.engines.cad.glb import write_glb
 from src.engines.cad.families import build_family
 from src.engines.cad.ir import PartIR
 from src.engines.cad.nesting import NestJob, pack_layout
+from src.engines.cad.parse import parse_cad_parameters
 from src.engines.cad.parts import DEFAULT_PART_TYPE, PartDefinition, get_part
 from src.engines.cad.primitives import Mesh, write_binary_stl
 from src.engines.cad.step import kernel_info, write_step
@@ -70,6 +71,7 @@ class CADEngine(BaseEngine):
         "families",
         "nest",
         "drawings",
+        "parse",
     )
 
     def execute(self, operation: str, parameters: dict[str, Any]) -> EngineResult:
@@ -87,6 +89,8 @@ class CADEngine(BaseEngine):
             return self.execute_nest(parameters)
         if operation == "drawings":
             return self.execute_drawings(parameters)
+        if operation == "parse":
+            return self.execute_parse(parameters)
         raise RequestValidationError(f"CAD engine has no operation '{operation}'")
 
     # ----------------------------------------- execute() operation routes ---
@@ -174,6 +178,24 @@ class CADEngine(BaseEngine):
             engine=self.name,
             operation="nest",
             result=layout,
+        )
+
+    def execute_parse(self, parameters: dict[str, Any]) -> EngineResult:
+        """Parse an uploaded STEP/STL file with the real CAD kernel."""
+        parsed = parse_cad_parameters(parameters)
+        return EngineResult(
+            success=True,
+            engine=self.name,
+            operation="parse",
+            result=parsed,
+            validation=ValidationResult(
+                status="VALIDATED",
+                checks={
+                    "engine": "cad",
+                    "operation": "parse",
+                    "message": f"{str(parsed.get('format', '')).upper()} parsed with OpenCascade",
+                },
+            ),
         )
 
     def execute_drawings(self, parameters: dict[str, Any]) -> EngineResult:

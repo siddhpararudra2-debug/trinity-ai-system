@@ -96,6 +96,25 @@ def test_cad_operations_endpoints(client) -> None:
         assert body["success"] is True, body
 
 
+def test_cad_parse_endpoint(client, tmp_path) -> None:
+    from src.engines.cad.primitives import box
+    from src.engines.cad.step import kernel_available, write_step
+
+    if not kernel_available():
+        pytest.skip("needs OpenCascade")
+    path = tmp_path / "box.step"
+    write_step(box((0.0, 0.0, 0.0), (10.0, 20.0, 30.0)), path)
+
+    body = post(
+        client,
+        "/api/engines/cad",
+        {"operation": "parse", "parameters": {"path": str(path)}},
+    )
+    assert body["success"] is True, body
+    assert body["operation"] == "parse"
+    assert body["result"]["size_mm"]["z"] == pytest.approx(30.0)
+
+
 def test_pcb_generate_validate_add_net_add_track_and_export(client) -> None:
     generate = post(
         client,

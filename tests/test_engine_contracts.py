@@ -40,10 +40,26 @@ def test_cad_requests_validate_all_operations() -> None:
         {"operation": "families", "parameters": {"type": "quadcopter_frame", "parameters": {}, "family": {"parameter": "overall_size", "values": [40.0]}}},
         {"operation": "nest", "parameters": {"parts": [{"type": "mounting_plate"}], "stock_width_mm": 100, "stock_height_mm": 100}},
         {"operation": "drawings", "parameters": {"type": "quadcopter_frame", "parameters": {}}},
+        {"operation": "parse", "parameters": {"artifact_id": "artifact-1"}},
     ]
     for payload in payloads:
         obj = dump(ec.CadEngineRequest, payload)
         assert obj["operation"] == payload["operation"]
+
+
+def test_parse_requests_require_path_or_artifact_id() -> None:
+    for model in (ec.CadEngineRequest, ec.PcbEngineRequest):
+        with pytest.raises(ValidationError) as exc_info:
+            validate(model, {"operation": "parse", "parameters": {}})
+        assert any(
+            "path" in e["msg"] or "artifact_id" in e["msg"]
+            for e in exc_info.value.errors()
+        )
+        obj = dump(
+            model, {"operation": "parse", "parameters": {"artifact_id": "artifact-1"}}
+        )
+        assert obj["parameters"]["artifact_id"] == "artifact-1"
+        assert "path" not in obj["parameters"]
 
 
 def test_pcb_add_net_alias_normalization() -> None:

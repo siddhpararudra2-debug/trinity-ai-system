@@ -156,6 +156,21 @@ class CadExportParameters(CadBaseParameters):
         return _apply_aliases(data, {"outputs": ("formats",)})
 
 
+class CadParseParameters(_ContractModel):
+    path: str | None = None
+    artifact_id: str | None = None
+
+    @model_validator(mode="after")
+    def _require_input_reference(self) -> CadParseParameters:
+        if not (self.path or self.artifact_id):
+            raise PydanticCustomError(
+                "cad_input_required",
+                "Provide 'path' or 'artifact_id'",
+                {},
+            )
+        return self
+
+
 class CadFamilySelector(_ContractModel):
     parameter: str
     values: list[float] = Field(..., min_length=1, max_length=24)
@@ -219,6 +234,11 @@ class CadDrawingsRequest(_ContractModel):
     parameters: CadDrawingsParameters
 
 
+class CadParseRequest(_ContractModel):
+    operation: Literal["parse"]
+    parameters: CadParseParameters
+
+
 CadEngineRequest = Annotated[
     CadGenerateRequest
     | CadValidateRequest
@@ -226,7 +246,8 @@ CadEngineRequest = Annotated[
     | CadExportRequest
     | CadFamiliesRequest
     | CadNestRequest
-    | CadDrawingsRequest,
+    | CadDrawingsRequest
+    | CadParseRequest,
     Field(discriminator="operation"),
 ]
 
@@ -302,6 +323,21 @@ class PcbAddTrackParameters(_ContractModel):
         )
 
 
+class PcbParseParameters(_ContractModel):
+    path: str | None = None
+    artifact_id: str | None = None
+
+    @model_validator(mode="after")
+    def _require_input_reference(self) -> PcbParseParameters:
+        if not (self.path or self.artifact_id):
+            raise PydanticCustomError(
+                "pcb_input_required",
+                "Provide 'path' or 'artifact_id'",
+                {},
+            )
+        return self
+
+
 class PcbGenerateRequest(_ContractModel):
     operation: Literal["generate"]
     parameters: PcbGenerateParameters
@@ -327,12 +363,18 @@ class PcbAddTrackRequest(_ContractModel):
     parameters: PcbAddTrackParameters
 
 
+class PcbParseRequest(_ContractModel):
+    operation: Literal["parse"]
+    parameters: PcbParseParameters
+
+
 PcbEngineRequest = Annotated[
     PcbGenerateRequest
     | PcbValidateRequest
     | PcbExportRequest
     | PcbAddNetRequest
-    | PcbAddTrackRequest,
+    | PcbAddTrackRequest
+    | PcbParseRequest,
     Field(discriminator="operation"),
 ]
 
