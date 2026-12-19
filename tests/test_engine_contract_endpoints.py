@@ -115,6 +115,42 @@ def test_cad_parse_endpoint(client, tmp_path) -> None:
     assert body["result"]["size_mm"]["z"] == pytest.approx(30.0)
 
 
+def test_pcb_parse_endpoint(client, tmp_path) -> None:
+    path = tmp_path / "board.kicad_pcb"
+    path.write_text(
+        "(kicad_pcb (layers (0 \"F.Cu\" signal) (44 \"Edge.Cuts\" user))\n"
+        "  (net 1 \"GND\")\n"
+        "  (footprint \"A:B\" (at 10 10) (property \"Reference\" \"U1\")\n"
+        "    (property \"Value\" \"ESP32\") (pad \"1\" smd rect (net 1 \"GND\")))\n"
+        "  (gr_rect (start 0 0) (end 40 30) (layer \"Edge.Cuts\")))\n",
+        encoding="utf-8",
+    )
+
+    body = post(
+        client,
+        "/api/engines/pcb",
+        {"operation": "parse", "parameters": {"path": str(path)}},
+    )
+    assert body["success"] is True, body
+    assert body["operation"] == "parse"
+    assert body["result"]["width_mm"] == pytest.approx(40.0)
+    assert body["result"]["components"][0]["ref"] == "U1"
+
+    drill = tmp_path / "holes.drl"
+    drill.write_text(
+        "M48\nMETRIC,TZ\nT1C0.4\n%\nT1\nX1000Y2000\nX3000Y4000\nM30\n",
+        encoding="utf-8",
+    )
+    body = post(
+        client,
+        "/api/engines/pcb",
+        {"operation": "parse", "parameters": {"path": str(drill)}},
+    )
+    assert body["success"] is True, body
+    assert body["result"]["format"] == "drill"
+    assert body["result"]["hole_count"] == 2
+
+
 def test_pcb_generate_validate_add_net_add_track_and_export(client) -> None:
     generate = post(
         client,

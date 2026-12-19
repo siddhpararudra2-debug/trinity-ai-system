@@ -92,6 +92,7 @@ class PcbEngine(BaseEngine):
         "generate",
         "add_net",
         "add_track",
+        "parse",
     )
 
     def describe(self) -> dict[str, Any]:
@@ -113,6 +114,8 @@ class PcbEngine(BaseEngine):
             return self.execute_add_net(parameters)
         if operation == "add_track":
             return self.execute_add_track(parameters)
+        if operation == "parse":
+            return self.execute_parse(parameters)
         raise RequestValidationError(f"PCB engine has no operation '{operation}'")
 
     # -------------------------------------------------------- execute ---
@@ -410,6 +413,28 @@ class PcbEngine(BaseEngine):
             validation=ValidationResult(
                 status=status,
                 checks={name: check["findings"] for name, check in checks.items()},
+            ),
+        )
+
+    # --------------------------------------------------------- parse ---
+
+    def execute_parse(self, parameters: dict[str, Any]) -> EngineResult:
+        """Parse a KiCad board, Gerber layer or Excellon drill file."""
+        from src.engines.pcb.parse import parse_pcb_parameters  # noqa: PLC0415
+
+        parsed = parse_pcb_parameters(parameters)
+        return EngineResult(
+            success=True,
+            engine=self.name,
+            operation="parse",
+            result=parsed,
+            validation=ValidationResult(
+                status="VALIDATED",
+                checks={
+                    "engine": "pcb",
+                    "operation": "parse",
+                    "message": f"{str(parsed.get('format', '')).upper()} parsed",
+                },
             ),
         )
 
