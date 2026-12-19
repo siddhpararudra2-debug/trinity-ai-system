@@ -124,6 +124,12 @@ ATTACHMENT_EXTENSIONS = [
     "schdoc",
     "gbr",
     "ger",
+    "gtl",
+    "gbl",
+    "gts",
+    "gbs",
+    "gto",
+    "gko",
     "drl",
     "ipc2581",
 ]
