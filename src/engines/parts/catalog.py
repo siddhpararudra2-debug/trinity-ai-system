@@ -3,10 +3,13 @@
 Every part in ``parts.json`` is a committed, hand-catalogued India
 price point and every fab a directory listing. Prices are INR; a null
 price is explicitly unpriced (never a guess), a stated price carries
-its ``last_updated_on`` provenance. The loader refuses anything it
-cannot read back — unknown keys, non-ISO dates, duplicate ids,
-non-INR or negative prices — so BOM pricing only ever states what
-the catalog states.
+its ``last_updated_on`` provenance. Optional ``aliases`` and
+``datasheet`` facts (voltage range, pin count, package) live on the
+same catalog entry so verification reads one source of truth. The
+loader refuses anything it cannot read back — unknown keys, non-ISO
+dates, duplicate ids, non-INR or negative prices, malformed datasheet
+facts or aliases — so BOM pricing and datasheet checks only ever state
+what the catalog states.
 
 Fabs are a directory listing with capabilities; nothing books or emails
 one. The `enclosure`/`pcb`/`cad` capability names are the honest set —
@@ -16,6 +19,7 @@ no fab claims a capability it does not hold.
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -42,7 +46,20 @@ _PARTS_DIR = Path(__file__).resolve().parent
 _PARTS_PATH = _PARTS_DIR / PARTS_FILENAME
 _FABS_PATH = _PARTS_DIR / FABS_FILENAME
 
-_PART_KEYS = {"id", "name", "category", "price_inr", "last_updated_on", "bom_value", "bom_package", "source", "price_note"}
+_PART_REQUIRED_KEYS = {
+    "id",
+    "name",
+    "category",
+    "price_inr",
+    "last_updated_on",
+    "bom_value",
+    "bom_package",
+    "source",
+    "price_note",
+}
+_PART_OPTIONAL_KEYS = {"aliases", "datasheet"}
+_PART_KEYS = _PART_REQUIRED_KEYS | _PART_OPTIONAL_KEYS
+_DATASHEET_KEYS = {"voltage_range_v", "pin_count", "package"}
 _FAB_KEYS = {
     "id",
     "name",
@@ -74,15 +91,85 @@ def _iso_date(value: Any, context: str) -> str:
     return text
 
 
-def _check_keys(entry: dict[str, Any], allowed: set[str], context: str) -> None:
+def _check_keys(
+    entry: dict[str, Any],
+    allowed: set[str],
+    context: str,
+    *,
+    required: set[str] | None = None,
+) -> None:
+    required = allowed if required is None else required
     extra = sorted(set(entry) - allowed)
-    missing = sorted(allowed - set(entry))
+    missing = sorted(required - set(entry))
     if extra or missing:
         raise CatalogError(
             f"{context}: entry keys {sorted(entry)} != {sorted(allowed)}"
             f"{' (extra ' + ', '.join(extra) + ')' if extra else ''}"
             f"{' (missing ' + ', '.join(missing) + ')' if missing else ''}"
         )
+
+
+def _check_aliases(value: Any, context: str) -> list[str]:
+    if not isinstance(value, list) or not value:
+        raise CatalogError(f"{context}: aliases must be a non-empty list of strings")
+    aliases: list[str] = []
+    seen: set[str] = set()
+    for alias in value:
+        if not isinstance(alias, str) or not alias.strip():
+            raise CatalogError(f"{context}: every alias must be a non-empty string")
+        cleaned = alias.strip()
+        key = cleaned.lower()
+        if key in seen:
+            raise CatalogError(f"{context}: duplicate alias '{cleaned}'")
+        seen.add(key)
+        aliases.append(cleaned)
+    return aliases
+
+
+def _check_datasheet(value: Any, context: str) -> dict[str, Any]:
+    if not isinstance(value, dict) or not value:
+        raise CatalogError(f"{context}: datasheet must be a non-empty object")
+    extra = sorted(set(value) - _DATASHEET_KEYS)
+    if extra:
+        raise CatalogError(
+            f"{context}: unknown datasheet keys {extra}; allowed {sorted(_DATASHEET_KEYS)}"
+        )
+    datasheet: dict[str, Any] = {}
+    if "voltage_range_v" in value:
+        raw_range = value["voltage_range_v"]
+        if not isinstance(raw_range, (list, tuple)) or len(raw_range) != 2:
+            raise CatalogError(
+                f"{context}: datasheet.voltage_range_v must be [min, max]"
+            )
+        low, high = raw_range
+        if (
+            isinstance(low, bool)
+            or isinstance(high, bool)
+            or not isinstance(low, (int, float))
+            or not isinstance(high, (int, float))
+            or not math.isfinite(float(low))
+            or not math.isfinite(float(high))
+            or float(low) > float(high)
+        ):
+            raise CatalogError(
+                f"{context}: datasheet.voltage_range_v must be finite numbers with min <= max"
+            )
+        datasheet["voltage_range_v"] = [float(low), float(high)]
+    if "pin_count" in value:
+        pin_count = value["pin_count"]
+        if (
+            isinstance(pin_count, bool)
+            or not isinstance(pin_count, int)
+            or pin_count < 1
+        ):
+            raise CatalogError(f"{context}: datasheet.pin_count must be a positive integer")
+        datasheet["pin_count"] = pin_count
+    if "package" in value:
+        package = value["package"]
+        if not isinstance(package, str) or not package.strip():
+            raise CatalogError(f"{context}: datasheet.package must be a non-empty string")
+        datasheet["package"] = package.strip()
+    return datasheet
 
 
 def _load_json(path: Path, kind: str) -> dict[str, Any]:
@@ -209,7 +296,7 @@ def _load_parts_catalog(path: Path | None = None) -> PartsCatalog:
         context = f"{path or _PARTS_PATH}: parts[{index}]"
         if not isinstance(entry, dict):
             raise CatalogError(f"{context}: not an object")
-        _check_keys(entry, _PART_KEYS, context)
+        _check_keys(entry, _PART_KEYS, context, required=_PART_REQUIRED_KEYS)
         pid = entry["id"]
         if not isinstance(pid, str) or not pid.strip():
             raise CatalogError(f"{context}: id must be a non-empty string")
@@ -229,19 +316,22 @@ def _load_parts_catalog(path: Path | None = None) -> PartsCatalog:
             if float(price) < 0:
                 raise CatalogError(f"{context}: price_inr {price} is negative")
         updated = _iso_date(entry["last_updated_on"], context)
-        entries.append(
-            {
-                "id": pid,
-                "name": entry["name"].strip(),
-                "category": entry["category"].strip(),
-                "price_inr": None if price is None else float(price),
-                "last_updated_on": updated,
-                "bom_value": entry.get("bom_value"),
-                "bom_package": entry.get("bom_package"),
-                "source": entry.get("source", ""),
-                "price_note": entry.get("price_note", ""),
-            }
-        )
+        parsed = {
+            "id": pid,
+            "name": entry["name"].strip(),
+            "category": entry["category"].strip(),
+            "price_inr": None if price is None else float(price),
+            "last_updated_on": updated,
+            "bom_value": entry.get("bom_value"),
+            "bom_package": entry.get("bom_package"),
+            "source": entry.get("source", ""),
+            "price_note": entry.get("price_note", ""),
+        }
+        if "aliases" in entry:
+            parsed["aliases"] = _check_aliases(entry["aliases"], context)
+        if "datasheet" in entry:
+            parsed["datasheet"] = _check_datasheet(entry["datasheet"], context)
+        entries.append(parsed)
     return PartsCatalog(entries)
 
 
