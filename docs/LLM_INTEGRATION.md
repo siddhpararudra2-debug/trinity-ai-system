@@ -12,14 +12,30 @@ replace later:
 engine executes. The shipped body delegates only to the rule-based
 `route_prompt()` and fixed-template `plan_workflow()`.
 
-## Shipped path
+## Shipped no-LLM path
+
+The no-LLM path is deterministic rule routing + a deterministic splitter:
+`route_prompt()`/`route_mixed_prompt()` split a prompt on domain verbs and
+conjunctions, route each piece with the existing deterministic rules in
+`src/intelligence/router.py`, keep the user's order, and return named unrouted
+parts with a reason when a piece cannot be routed (never guessed to an engine).
+`plan_workflow()` in `src/intelligence/workflow_planner.py` turns the routed
+pieces into a fixed plan (including mixed plans) with dependency edges
+(firmware depends on PCB; verification depends on everything). `run_prompt()`
+executes that plan through the existing tracked engine/job execution path (the
+same step shape used by `POST /api/workflows/execute`).
+
+An LLM replaces this splitter/planner at the `llm_parse_intent_and_plan` seam:
+keep the `{intent, plan}` contract, but let the model propose the pieces/plan
+and then validate them against typed engine contracts before execution. Do not
+add a second executor.
 
 ```text
 POST /api/run
   -> run_prompt(prompt, mode=..., engine=...)
      -> llm_parse_intent_and_plan(prompt, mode=..., engine=...)   # LLM INTEGRATION POINT
-        -> route_prompt(...)       # deterministic rules -> {engine, params}
-        -> plan_workflow(intent)   # fixed template -> {template, steps}
+        -> route_prompt(...)       # deterministic rules/splitter -> {engine, params[, pieces, unrouted]}
+        -> plan_workflow(intent)   # fixed/mixed template -> {template, steps[, unrouted]}
      -> execute each step through the typed engine path
      -> deterministic answer, files, calculations, docs, errors
 ```
