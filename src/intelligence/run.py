@@ -1176,6 +1176,20 @@ async def run_prompt(
     results: dict[str, dict[str, Any]] = {}
     step_outputs: list[dict[str, Any]] = []
     overall_success = True
+    errors: list[dict[str, Any]] = []
+    unrouted = list(plan.get("unrouted") or [])
+    if unrouted:
+        overall_success = False
+        for item in unrouted:
+            if isinstance(item, dict):
+                errors.append(
+                    {
+                        "code": "unrouted_piece",
+                        "message": str(item.get("reason") or "No deterministic route"),
+                        "piece_id": str(item.get("id") or ""),
+                        "text": str(item.get("text") or ""),
+                    }
+                )
 
     for step in plan["steps"]:
         depends_on = list(step.get("depends_on") or [])
@@ -1248,11 +1262,12 @@ async def run_prompt(
         step["id"]: step["result"] for step in step_outputs if step.get("result")
     }
     docs = _collect_docs(step_outputs)
-    errors = [
+    step_errors = [
         {**error, "step_id": step["id"]}
         for step in step_outputs
         for error in step.get("errors", [])
     ]
+    errors = [*errors, *step_errors]
 
     overall_success = overall_success and not attachment_errors
     outcome = "completed" if overall_success else "completed with failures"
@@ -1261,7 +1276,13 @@ async def run_prompt(
         f"via {routed['engine']}.{(routed.get('params') or {}).get('operation', '')} "
         f"({outcome})."
     )
-    answer = "\n".join([header, *[_step_line(step) for step in step_outputs]])
+    answer_lines = [header, *[_step_line(step) for step in step_outputs]]
+    for item in unrouted:
+        if isinstance(item, dict):
+            answer_lines.append(
+                f"- {item.get('id', 'piece')}: unrouted — {item.get('reason', 'No deterministic route')} ({item.get('text', '')})"
+            )
+    answer = "\n".join(answer_lines)
 
     response = {
         "success": overall_success,

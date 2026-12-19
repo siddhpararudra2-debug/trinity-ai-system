@@ -4,7 +4,7 @@ A rule list: every rule carries a name, trigger phrases and an extractor.
 An extractor returns the parse shape {domain, operation, object, parameters,
 units} or None when the rule does not apply; the first rule that matches
 wins. Anything no rule matches raises RequestValidationError with the
-nearest part names and example sentences instead of guessing — the parser
+nearest part names and example sentences instead of guessing ΓÇö the parser
 never invents domains or parameters it cannot derive from the input.
 
 Recognised abilities: verb synonyms (make/build/design/create/generate),
@@ -271,7 +271,7 @@ def _extract_math(text: str) -> dict | None:
     if not expression:
         raise RequestValidationError("'expression' is required for math.solve")
 
-    # Natural phrasing "Solve 2*x + 3*4 - 6 for x" — strip the trailing
+    # Natural phrasing "Solve 2*x + 3*4 - 6 for x" ΓÇö strip the trailing
     # "for <variable>" clause (and any final punctuation) and hand the
     # variable to the engine as solve_for instead of leaving it inside
     # the expression where sympy would honestly choke on it.
@@ -299,8 +299,8 @@ def _extract_math(text: str) -> dict | None:
 # Bridged engines.
 #
 # These route to engines that only exist when the native backend is attached.
-# Without it the call still parses — and then fails truthfully at the job
-# level with capability_unavailable — rather than being rejected at the router
+# Without it the call still parses ΓÇö and then fails truthfully at the job
+# level with capability_unavailable ΓÇö rather than being rejected at the router
 # as if the request were nonsense. A rule that silently hid six working
 # engines behind "no parser matched" was the actual bug.
 #
@@ -475,7 +475,7 @@ _TRAJECTORY_RE = re.compile(
 # from being cut to "1" by the "." it contains.
 _JOINT_LIST_PATTERN = r"-?\d+(?:\.\d+)?(?:\s*,\s*-?\d+(?:\.\d+)?)*"
 _FROM_TO_RE = re.compile(
-    rf"\bfrom\s*({_JOINT_LIST_PATTERN})\s*(?:to|->|→)\s*({_JOINT_LIST_PATTERN})",
+    rf"\bfrom\s*({_JOINT_LIST_PATTERN})\s*(?:to|->|ΓåÆ)\s*({_JOINT_LIST_PATTERN})",
     re.IGNORECASE,
 )
 
@@ -691,6 +691,88 @@ def _parsed_to_engine_call(parsed: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_MIXED_SPLIT_RE = re.compile(
+    r"\s*(?:;|\n+|\b(?:and\s+then|then|also|plus)\b|,(?=\s*(?:"
+    r"solve|create|make|build|design|generate|simulate|search|find|lookup|look\s+up|"
+    r"plan|move|write|flash|program|verify|check|calculate|compute"
+    r")\b))\s*",
+    re.IGNORECASE,
+)
+
+
+def _split_prompt_pieces(text: str) -> list[str]:
+    raw = [piece.strip(" \t\r\n,.") for piece in _MIXED_SPLIT_RE.split(text or "")]
+    return [piece for piece in raw if piece]
+
+
+def _route_piece(text: str) -> dict[str, Any]:
+    parsed = parse_requirement(text)
+    return _parsed_to_engine_call(parsed)
+
+
+def route_mixed_prompt(
+    text: str,
+    *,
+    mode: str | None = "inspect",
+    engine: str | None = None,
+) -> dict[str, Any]:
+    """Deterministic mixed-prompt router.
+
+    Returns the existing single-engine shape for single-domain prompts. When a
+    prompt contains multiple routable domain pieces, returns a mixed intent with
+    ordered ``pieces`` and named ``unrouted`` entries (reasoned, never guessed).
+    """
+    normalized_mode = _normalize_mode(mode)
+    if normalized_mode in ("fix", "explain"):
+        return _route_single_prompt(text, mode=mode, engine=engine)
+
+    selected_engine = _normalize_engine(engine)
+    if selected_engine is not None:
+        return _route_single_prompt(text, mode=mode, engine=engine)
+
+    pieces = _split_prompt_pieces(text)
+    if len(pieces) <= 1:
+        return _route_single_prompt(text, mode=mode, engine=engine)
+
+    routed_pieces: list[dict[str, Any]] = []
+    unrouted: list[dict[str, Any]] = []
+    for index, piece in enumerate(pieces, start=1):
+        try:
+            routed = _route_piece(piece)
+        except RequestValidationError as exc:
+            unrouted.append(
+                {
+                    "id": f"piece_{index}",
+                    "text": piece,
+                    "reason": exc.message,
+                    "details": exc.details,
+                }
+            )
+            continue
+        routed_pieces.append(
+            {
+                "id": f"piece_{index}",
+                "text": piece,
+                "engine": routed["engine"],
+                "params": routed["params"],
+            }
+        )
+
+    if len(routed_pieces) <= 1 and not unrouted:
+        return _route_single_prompt(text, mode=mode, engine=engine)
+    if not routed_pieces and unrouted:
+        return _route_single_prompt(text, mode=mode, engine=engine)
+    if len(routed_pieces) == 1 and not unrouted:
+        return routed_pieces[0]
+
+    return {
+        "engine": "mixed",
+        "params": {"operation": "mixed", "parameters": {}},
+        "pieces": routed_pieces,
+        "unrouted": unrouted,
+    }
+
+
 def _default_params_for_engine(engine: str, text: str) -> dict[str, Any]:
     """Deterministic minimal params for an explicitly selected engine."""
     operation = _DEFAULT_OPERATION.get(engine)
@@ -731,21 +813,12 @@ def _default_params_for_engine(engine: str, text: str) -> dict[str, Any]:
     return {"operation": operation, "parameters": {}}
 
 
-def route_prompt(
+def _route_single_prompt(
     text: str,
     mode: str | None = "inspect",
     engine: str | None = None,
 ) -> dict[str, Any]:
-    """Rule-based router returning plain {engine, params}.
-
-    - Keyword/regex rules come from ``parse_requirement`` (deterministic).
-    - ``mode`` defaults to ``inspect``; ``fix`` and ``explain`` target the
-      cross-check report/fix workflow on a stored design record instead of
-      parsing the prompt into an engine call.
-    - ``engine`` is an explicit user-selected override; when provided it wins
-      for ``inspect`` routing.
-    - No LLM, no fabricated outputs.
-    """
+    """Original single-domain router behavior (kept stable)."""
     normalized_mode = _normalize_mode(mode)
     if normalized_mode in ("fix", "explain"):
         # Fix/explain operate on a stored record addressed by record_id at the
@@ -775,6 +848,27 @@ def route_prompt(
 
     parsed = parse_requirement(text)
     return _parsed_to_engine_call(parsed)
+
+
+def route_prompt(
+    text: str,
+    mode: str | None = "inspect",
+    engine: str | None = None,
+) -> dict[str, Any]:
+    """Rule-based router returning plain {engine, params}.
+
+    - Keyword/regex rules come from ``parse_requirement`` (deterministic).
+    - ``mode`` defaults to ``inspect``; ``fix`` and ``explain`` target the
+      cross-check report/fix workflow on a stored design record instead of
+      parsing the prompt into an engine call.
+    - ``engine`` is an explicit user-selected override; when provided it wins
+      for ``inspect`` routing.
+    - Mixed prompts are split deterministically into ordered pieces; when more
+      than one routable piece exists, a mixed intent with named unrouted parts
+      is returned. Single-domain prompts behave exactly as before.
+    - No LLM, no fabricated outputs.
+    """
+    return route_mixed_prompt(text, mode=mode, engine=engine)
 
 
 def parse_requirement(text: str) -> dict:

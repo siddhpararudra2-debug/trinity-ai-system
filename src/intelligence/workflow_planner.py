@@ -162,6 +162,52 @@ def _single_engine_template(routed):
     return [_step(step_id, engine, operation, parameters)]
 
 
+def _piece_step_id(engine: str, operation: str, index: int, seen: dict[str, int]) -> str:
+    base = f"{engine}_{operation}" if engine and operation else f"step_{index}"
+    count = seen.get(base, 0) + 1
+    seen[base] = count
+    return base if count == 1 else f"{base}_{count}"
+
+
+def _mixed_template(routed: dict[str, Any]) -> list[dict[str, Any]]:
+    pieces = list(routed.get("pieces") or [])
+    steps: list[dict[str, Any]] = []
+    seen_ids: dict[str, int] = {}
+    last_by_engine: dict[str, str] = {}
+    all_step_ids: list[str] = []
+
+    for index, piece in enumerate(pieces, start=1):
+        engine = str(piece.get("engine") or "").strip().lower()
+        params = piece.get("params") or {}
+        operation = str(params.get("operation") or "").strip()
+        parameters = dict(params.get("parameters") or {})
+        step_id = _piece_step_id(engine, operation, index, seen_ids)
+
+        depends_on: list[str] = []
+        if engine == "firmware" and "pcb" in last_by_engine:
+            depends_on = [last_by_engine["pcb"]]
+        elif engine == "verification":
+            depends_on = list(all_step_ids)
+
+        # Thread verification to actual PCB components when PCB exists.
+        if engine == "verification" and "pcb" in last_by_engine:
+            parameters["components"] = "{node:" + last_by_engine["pcb"] + "}.result.components"
+
+        steps.append(
+            _step(
+                step_id,
+                engine,
+                operation,
+                parameters,
+                depends_on=depends_on,
+            )
+        )
+        last_by_engine[engine] = step_id
+        all_step_ids.append(step_id)
+
+    return steps
+
+
 def plan_workflow(routed, starting_design: dict[str, Any] | None = None):
     """Return a deterministic workflow plan with steps and status.
 
@@ -170,6 +216,13 @@ def plan_workflow(routed, starting_design: dict[str, Any] | None = None):
     """
     engine = str((routed or {}).get("engine") or "").strip().lower()
     operation = str((((routed or {}).get("params") or {}).get("operation")) or "").strip().lower()
+
+    if engine == "mixed":
+        return {
+            "template": "mixed_prompt",
+            "steps": _mixed_template(routed),
+            "unrouted": list((routed or {}).get("unrouted") or []),
+        }
 
     # Parsed attachment inspections are single-engine facts, not full designs.
     if engine in _DESIGN_ENGINES and operation == "parse":

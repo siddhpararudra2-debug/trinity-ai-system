@@ -1,0 +1,167 @@
+[
+  {
+    "id": "mixed-001",
+    "prompt": "Solve x**2 - 4 = 0, create a 50 mm quadcopter frame, make a pcb 50 x 40 mm with an esp32 and a regulator, create firmware for an esp32 named rover_controller",
+    "expected_engines": [
+      "math",
+      "cad",
+      "pcb",
+      "firmware"
+    ],
+    "expected_template": "mixed_prompt",
+    "expected_unrouted": 0
+  },
+  {
+    "id": "mixed-002",
+    "prompt": "Solve 2*x + 4 = 0; create a 50 mm quadcopter frame",
+    "expected_engines": [
+      "math",
+      "cad"
+    ],
+    "expected_template": "mixed_prompt",
+    "expected_unrouted": 0
+  },
+  {
+    "id": "mixed-003",
+    "prompt": "Solve x**2 - 9 = 0 then make a pcb 50 x 40 mm with an esp32 and a regulator",
+    "expected_engines": [
+      "math",
+      "pcb"
+    ],
+    "expected_template": "mixed_prompt",
+    "expected_unrouted": 0
+  },
+  {
+    "id": "mixed-004",
+    "prompt": "Create a 50 mm quadcopter frame then make a pcb 50 x 40 mm with an esp32 and a regulator",
+    "expected_engines": [
+      "cad",
+      "pcb"
+    ],
+    "expected_template": "mixed_prompt",
+    "expected_unrouted": 0
+  },
+  {
+    "id": "mixed-005",
+    "prompt": "Make a pcb 50 x 40 mm with an esp32 and a regulator then create firmware for an esp32 named board_firmware",
+    "expected_engines": [
+      "pcb",
+      "firmware"
+    ],
+    "expected_template": "mixed_prompt",
+    "expected_unrouted": 0
+  },
+  {
+    "id": "mixed-006",
+    "prompt": "Create a 50 mm quadcopter frame, make a pcb 50 x 40 mm with an esp32 and a regulator, create firmware for an esp32 named rover_controller",
+    "expected_engines": [
+      "cad",
+      "pcb",
+      "firmware"
+    ],
+    "expected_template": "mixed_prompt",
+    "expected_unrouted": 0
+  },
+  {
+    "id": "mixed-007",
+    "prompt": "Solve x**2 - 4 = 0 and then create a 20 mm standoff",
+    "expected_engines": [
+      "math",
+      "cad"
+    ],
+    "expected_template": "mixed_prompt",
+    "expected_unrouted": 0
+  },
+  {
+    "id": "mixed-008",
+    "prompt": "Search the documents for thermal runaway then solve x**2 - 4 = 0",
+    "expected_engines": [
+      "research",
+      "math"
+    ],
+    "expected_template": "mixed_prompt",
+    "expected_unrouted": 0
+  },
+  {
+    "id": "mixed-009",
+    "prompt": "Simulate a projectile at 20 m/s at 45 degrees for 2 seconds then create a 50 mm quadcopter frame",
+    "expected_engines": [
+      "simulation",
+      "cad"
+    ],
+    "expected_template": "mixed_prompt",
+    "expected_unrouted": 0
+  },
+  {
+    "id": "mixed-010",
+    "prompt": "Plan a trajectory from 0, 0 to 1.0, -1.0 over 1 s then solve x**2 - 4 = 0",
+    "expected_engines": [
+      "robotics",
+      "math"
+    ],
+    "expected_template": "mixed_prompt",
+    "expected_unrouted": 0
+  },
+  {
+    "id": "mixed-011",
+    "prompt": "Solve x**2 - 4 = 0; search the documents for thermal runaway; make a pcb 50 x 40 mm with an esp32 and a regulator",
+    "expected_engines": [
+      "math",
+      "research",
+      "pcb"
+    ],
+    "expected_template": "mixed_prompt",
+    "expected_unrouted": 0
+  },
+  {
+    "id": "mixed-012",
+    "prompt": "Create a mounting plate 100 x 60 mm also make a pcb 50 x 40 mm with an esp32 and a regulator",
+    "expected_engines": [
+      "cad",
+      "pcb"
+    ],
+    "expected_template": "mixed_prompt",
+    "expected_unrouted": 0
+  },
+  {
+    "id": "mixed-013",
+    "prompt": "Solve x**2 - 4 = 0 plus create a 20 mm standoff plus make a pcb 50 x 40 mm with an esp32 and a regulator",
+    "expected_engines": [
+      "math",
+      "cad",
+      "pcb"
+    ],
+    "expected_template": "mixed_prompt",
+    "expected_unrouted": 0
+  },
+  {
+    "id": "mixed-014",
+    "prompt": "Simulate a projectile at 20 m/s at 45 degrees for 2 seconds; solve x**2 - 4 = 0; create firmware for an esp32 named sim_controller",
+    "expected_engines": [
+      "simulation",
+      "math",
+      "firmware"
+    ],
+    "expected_template": "mixed_prompt",
+    "expected_unrouted": 0
+  },
+  {
+    "id": "mixed-015",
+    "prompt": "Create a 50 mm quadcopter frame and then create firmware for an esp32 named rover_controller",
+    "expected_engines": [
+      "cad",
+      "firmware"
+    ],
+    "expected_template": "mixed_prompt",
+    "expected_unrouted": 0
+  },
+  {
+    "id": "mixed-016",
+    "prompt": "Solve x**2 - 4 = 0 then do something totally unparseable xyz",
+    "expected_engines": [
+      "math"
+    ],
+    "expected_template": "mixed_prompt",
+    "expected_unrouted": 1
+  }
+]
