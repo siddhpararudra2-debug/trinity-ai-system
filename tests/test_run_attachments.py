@@ -9,16 +9,21 @@ native-only capability refusals, and "not parsed" for everything else.
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from src.core.config import settings
 from src.engines import registry as registry_module
+from src.engines.cad.primitives import box, write_binary_stl
+from src.engines.cad.step import kernel_available, write_step
 from src.engines.vision.engine import VisionEngine
 from src.main import app
 from src.rag import RagPipeline
 from tests.pnggen import png_bytes
+
+FIXTURES = Path(__file__).parent / "gerber-fixtures" / "out"
 
 
 @pytest.fixture()
@@ -56,6 +61,39 @@ def _run(client: TestClient, attachment_ids: list[str] | None = None) -> dict:
     return response.json()
 
 
+def _cad_bytes(suffix: str, tmp_path: Path) -> bytes:
+    mesh = box((0.0, 0.0, 0.0), (10.0, 20.0, 30.0))
+    path = tmp_path / f"run_box.{suffix}"
+    if suffix in ("step", "stp"):
+        write_step(mesh, path)
+    else:
+        write_binary_stl(mesh, str(path))
+    return path.read_bytes()
+
+
+def _kicad_bytes() -> bytes:
+    return b"""(kicad_pcb (version 20240108) (generator pcbnew)
+  (general (thickness 1.6))
+  (layers (0 "F.Cu" signal) (44 "Edge.Cuts" user))
+  (net 1 "GND")
+  (net 2 "VCC")
+  (footprint "Package_SO:ESP32" (layer "F.Cu")
+    (at 20 15)
+    (property "Reference" "U1")
+    (property "Value" "ESP32")
+    (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 2 "VCC"))
+  )
+  (footprint "Package_TO_SOT:TO-220" (layer "F.Cu")
+    (at 10 10)
+    (property "Reference" "U2")
+    (property "Value" "7805")
+    (pad "1" thru_hole circle (at 0 0) (size 1 1) (drill 0.8) (layers "*.Cu") (net 1 "GND"))
+  )
+  (gr_rect (start 0 0) (end 50 40) (stroke (width 0.05) (type default)) (fill none) (layer "Edge.Cuts"))
+)
+"""
+
+
 @pytest.mark.parametrize("extension", ["txt", "md"])
 def test_text_attachment_is_ingested_and_query_finds_it(client, extension):
     unique = uuid.uuid4().hex[:10]
@@ -90,8 +128,8 @@ def test_text_attachment_is_ingested_and_query_finds_it(client, extension):
 
 
 def test_unsupported_attachment_stays_stored_and_reports_not_parsed(client):
-    payload = b"solid component\nendsolid component\n"
-    upload = _upload(client, "bracket.step", payload, "application/octet-stream")
+    payload = b"IGES placeholder"
+    upload = _upload(client, "bracket.iges", payload, "application/octet-stream")
     attachment_id = upload["artifact_id"]
 
     run = _run(client, [attachment_id])
@@ -100,7 +138,8 @@ def test_unsupported_attachment_stays_stored_and_reports_not_parsed(client):
     assert run["errors"] == []
     assert attachment_id in run["answer"]
     assert "not parsed" in run["answer"]
-    assert ".step" in run["answer"]
+    assert "no parser for '.iges' attachments" in run["answer"]
+    assert "stored only" in run["answer"]
 
     stored = client.get(f"/api/artifacts/{attachment_id}")
     assert stored.status_code == 200
@@ -179,3 +218,257 @@ def test_native_only_vision_op_without_native_returns_capability_error(client):
     body = response.json()
     assert body["success"] is False
     assert body["errors"][0]["code"] == "capability_unavailable"
+
+
+def test_cad_step_attachment_parses_and_reports_facts(client, tmp_path):
+    if not kernel_available():
+        pytest.skip("needs OpenCascade")
+    upload = _upload(client, "bracket.step", _cad_bytes("step", tmp_path), "application/step")
+    attachment_id = upload["artifact_id"]
+
+    run = _run(client, [attachment_id])
+
+    assert run["success"] is True
+    assert any("parsed by cad/parse" in line for line in run["answer"].splitlines())
+    assert "STEP 10 x 20 x 30 mm" in run["answer"]
+    assert "bounding box (-5, -10, -15) to (5, 10, 15) mm" in run["answer"]
+    assert "1 solid(s), 1 shell(s), 12 faces" in run["answer"]
+    assert "CAD_KERNEL_UNAVAILABLE" not in run["answer"]
+
+
+def test_cad_stl_attachment_parses_and_reports_facts(client, tmp_path):
+    if not kernel_available():
+        pytest.skip("needs OpenCascade")
+    upload = _upload(client, "bracket.stl", _cad_bytes("stl", tmp_path), "model/stl")
+    attachment_id = upload["artifact_id"]
+
+    run = _run(client, [attachment_id])
+
+    assert run["success"] is True
+    assert "parsed by cad/parse" in run["answer"]
+    assert "STL 10 x 20 x 30 mm" in run["answer"]
+    assert "12 faces" in run["answer"]
+    assert "12 triangles" in run["answer"]
+
+
+def test_corrupt_cad_attachment_reports_clear_error(client):
+    if not kernel_available():
+        pytest.skip("needs OpenCascade")
+    upload = _upload(client, "broken.step", b"this is not a STEP file", "application/step")
+    attachment_id = upload["artifact_id"]
+
+    run = _run(client, [attachment_id])
+
+    assert run["success"] is False
+    assert f"{attachment_id}: not parsed" in run["answer"]
+    assert "Failed to read STEP file" in run["answer"]
+    assert any(
+        error.get("code") == "request_validation_error"
+        and error.get("engine") == "cad"
+        and error.get("operation") == "parse"
+        and error.get("artifact_id") == attachment_id
+        for error in run["errors"]
+    )
+
+
+def test_cad_attachment_without_kernel_reports_honest_reason(client, monkeypatch):
+    monkeypatch.setattr(
+        "src.engines.cad.step.kernel_info",
+        lambda: {"available": False, "reason": "CAD_KERNEL_UNAVAILABLE: probe missing"},
+    )
+    upload = _upload(client, "bracket.step", b"solid bytes", "application/step")
+    attachment_id = upload["artifact_id"]
+
+    run = _run(client, [attachment_id])
+
+    assert run["success"] is False
+    assert "needs CAD kernel" in run["answer"]
+    assert "CAD_KERNEL_UNAVAILABLE" in run["answer"]
+    assert "not parsed" in run["answer"]
+    assert any(
+        error.get("code") == "capability_unavailable"
+        and error.get("artifact_id") == attachment_id
+        for error in run["errors"]
+    )
+
+
+def test_kicad_pcb_attachment_parses_and_reports_board_facts(client, monkeypatch):
+    monkeypatch.delenv("TRINITY_NATIVE_EXEC", raising=False)
+    upload = _upload(
+        client,
+        "board.kicad_pcb",
+        _kicad_bytes(),
+        "application/octet-stream",
+    )
+    attachment_id = upload["artifact_id"]
+
+    run = _run(client, [attachment_id])
+
+    assert run["success"] is True
+    assert "parsed by pcb/parse" in run["answer"]
+    assert "KiCad PCB 50 x 40 mm" in run["answer"]
+    assert "2 components" in run["answer"]
+    assert "U1=ESP32" in run["answer"]
+    assert "U2=7805" in run["answer"]
+    assert "nets:" in run["answer"]
+
+
+def test_corrupt_kicad_pcb_attachment_reports_clear_error(client):
+    upload = _upload(
+        client,
+        "broken.kicad_pcb",
+        b"(kicad_pcb (general",
+        "application/octet-stream",
+    )
+    attachment_id = upload["artifact_id"]
+
+    run = _run(client, [attachment_id])
+
+    assert run["success"] is False
+    assert "not parsed" in run["answer"]
+    assert "Failed to parse KiCad PCB" in run["answer"]
+    assert any(
+        error.get("code") == "request_validation_error"
+        and error.get("engine") == "pcb"
+        and error.get("operation") == "parse"
+        and error.get("artifact_id") == attachment_id
+        for error in run["errors"]
+    )
+
+
+def test_gerber_and_drill_attachments_report_layers_and_outline(client, monkeypatch):
+    monkeypatch.delenv("TRINITY_NATIVE_EXEC", raising=False)
+    dir_path = FIXTURES / "a_2layer"
+    ids: list[str] = []
+    for ext in ("gtl", "gbl", "gts", "gbs", "gto", "gko"):
+        src = next(dir_path.glob(f"*.{ext}"))
+        upload = _upload(client, src.name, src.read_bytes(), "application/octet-stream")
+        ids.append(upload["artifact_id"])
+    drl = next((FIXTURES / "b_drills").glob("*.drl"))
+    ids.append(_upload(client, drl.name, drl.read_bytes(), "application/octet-stream")["artifact_id"])
+
+    run = _run(client, ids)
+
+    assert run["success"] is True
+    assert "Gerber F.Cu" in run["answer"]
+    assert "Gerber B.Cu" in run["answer"]
+    assert "Gerber F.Mask" in run["answer"]
+    assert "Gerber B.Mask" in run["answer"]
+    assert "Gerber F.SilkS" in run["answer"]
+    assert "Gerber Edge.Cuts" in run["answer"]
+    assert "Excellon drill 6 holes" in run["answer"]
+    assert "Gerber/drill set: layers F.Cu, B.Cu, F.Mask, B.Mask, F.SilkS, Edge.Cuts, drill" in run["answer"]
+    assert "Edge.Cuts outline 40 x 30 mm" in run["answer"]
+
+
+def test_corrupt_gerber_attachment_reports_clear_error(client):
+    upload = _upload(
+        client,
+        "bad.gtl",
+        b"G04 missing format*\nX0Y0D02*\nM02*\n",
+        "application/octet-stream",
+    )
+    attachment_id = upload["artifact_id"]
+
+    run = _run(client, [attachment_id])
+
+    assert run["success"] is False
+    assert "not parsed" in run["answer"]
+    assert "Failed to parse Gerber file" in run["answer"]
+    assert "missing %FS" in run["answer"]
+
+
+def test_corrupt_drill_attachment_reports_clear_error(client):
+    upload = _upload(client, "bad.drl", b"M48\nX100Y200\nM30\n", "application/octet-stream")
+    attachment_id = upload["artifact_id"]
+
+    run = _run(client, [attachment_id])
+
+    assert run["success"] is False
+    assert "not parsed" in run["answer"]
+    assert "Failed to parse Excellon drill file" in run["answer"]
+    assert "METRIC/INCH" in run["answer"]
+
+
+def test_kicad_attachment_used_as_starting_design_routes_to_pcb_generate(client, monkeypatch):
+    monkeypatch.delenv("TRINITY_NATIVE_EXEC", raising=False)
+    upload = _upload(
+        client,
+        "board.kicad_pcb",
+        _kicad_bytes(),
+        "application/octet-stream",
+    )
+    attachment_id = upload["artifact_id"]
+
+    response = client.post(
+        "/api/run",
+        json={
+            "prompt": "use the attached board file to build this pcb",
+            "attachment_ids": [attachment_id],
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert body["engine"] == "pcb"
+    assert body["operation"] == "generate"
+    assert body["template"] == "cad_pcb_firmware_verify"
+    assert [step["engine"] for step in body["steps"]] == ["pcb", "firmware", "verification"]
+    assert body["steps"][0]["parameters"]["width_mm"] == pytest.approx(50.0)
+    assert body["steps"][0]["parameters"]["height_mm"] == pytest.approx(40.0)
+    refs = [c.get("ref") for c in body["steps"][0]["parameters"].get("components") or []]
+    assert refs == ["U1", "U2"]
+    assert body["steps"][0]["result"]["component_count"] == 2
+    # Verification runs on the generated components (datasheet-backed when matched).
+    assert body["steps"][2]["engine"] == "verification"
+    assert "verified_count" in body["steps"][2]["result"]
+    assert "parsed by pcb/parse" in body["answer"]
+
+
+def test_cad_attachment_used_as_starting_design_routes_to_cad_parse(client, monkeypatch, tmp_path):
+    if not kernel_available():
+        pytest.skip("needs OpenCascade")
+    monkeypatch.delenv("TRINITY_NATIVE_EXEC", raising=False)
+    upload = _upload(client, "bracket.step", _cad_bytes("step", tmp_path), "application/step")
+    attachment_id = upload["artifact_id"]
+
+    response = client.post(
+        "/api/run",
+        json={
+            "prompt": "use the attached file for this design",
+            "attachment_ids": [attachment_id],
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert body["engine"] == "cad"
+    assert body["operation"] == "parse"
+    assert body["template"] == "single_engine"
+    assert [step["engine"] for step in body["steps"]] == ["cad"]
+    assert body["steps"][0]["result"]["size_mm"]["x"] == pytest.approx(10.0)
+    assert "parsed by cad/parse" in body["answer"]
+
+
+def test_gerber_only_attachment_used_as_starting_design_routes_to_pcb_parse(client, monkeypatch):
+    monkeypatch.delenv("TRINITY_NATIVE_EXEC", raising=False)
+    src = next((FIXTURES / "a_2layer").glob("*.gko"))
+    upload = _upload(client, src.name, src.read_bytes(), "application/octet-stream")
+    attachment_id = upload["artifact_id"]
+
+    response = client.post(
+        "/api/run",
+        json={
+            "prompt": "use the attached gerber outline file",
+            "attachment_ids": [attachment_id],
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert body["engine"] == "pcb"
+    assert body["operation"] == "parse"
+    assert body["template"] == "single_engine"
+    assert [step["engine"] for step in body["steps"]] == ["pcb"]
+    assert body["steps"][0]["result"]["layer"] == "Edge.Cuts"
+    assert "Gerber/drill set" in body["answer"]

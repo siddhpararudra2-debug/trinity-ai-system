@@ -28,6 +28,41 @@ _REFERENCE_RE = re.compile(r"\{node:([^}]+)\}\.([A-Za-z0-9_.]+)")
 ATTACHMENT_TEXT_SUFFIXES = frozenset({"md", "markdown", "txt"})
 ATTACHMENT_PDF_SUFFIXES = frozenset({"pdf"})
 ATTACHMENT_IMAGE_SUFFIXES = frozenset({"jpeg", "jpg", "png"})
+ATTACHMENT_CAD_SUFFIXES = frozenset({"step", "stp", "stl"})
+ATTACHMENT_KICAD_PCB_SUFFIXES = frozenset({"kicad_pcb"})
+ATTACHMENT_GERBER_SUFFIXES = frozenset({"gtl", "gbl", "gts", "gbs", "gto", "gko"})
+ATTACHMENT_DRILL_SUFFIXES = frozenset({"drl"})
+ATTACHMENT_PCB_SUFFIXES = (
+    ATTACHMENT_KICAD_PCB_SUFFIXES
+    | ATTACHMENT_GERBER_SUFFIXES
+    | ATTACHMENT_DRILL_SUFFIXES
+)
+_GERBER_LAYER_ORDER = (
+    "F.Cu",
+    "B.Cu",
+    "F.Mask",
+    "B.Mask",
+    "F.SilkS",
+    "Edge.Cuts",
+    "drill",
+)
+_ATTACHMENT_REFERENCE_RE = re.compile(
+    r"\b(?:use|using|from|based\s+on)\b[^.?!\n]{0,60}"
+    r"\b(?:attached|attachment|attachments|uploaded|file|files)\b",
+    re.IGNORECASE,
+)
+
+
+def _prompt_requests_attachment(prompt: str) -> bool:
+    """True when the prompt asks to use the attached/uploaded file."""
+    return bool(_ATTACHMENT_REFERENCE_RE.search(prompt or ""))
+
+
+def _format_number(value: Any) -> str:
+    try:
+        return f"{float(value):g}"
+    except (TypeError, ValueError):
+        return str(value)
 
 
 def _lookup(results: dict[str, dict[str, Any]], node_id: str, path: str) -> Any:
@@ -304,18 +339,26 @@ def _attachment_errors(
 
 async def _process_attachments(
     attachment_ids: list[str] | None,
-) -> tuple[list[str], list[dict[str, Any]]]:
-    """Inspect every stored attachment id and return answer lines + errors.
+) -> tuple[list[str], list[dict[str, Any]], dict[str, Any] | None]:
+    """Inspect every stored attachment id and return lines, errors + design.
 
     Text attachments go into the shared RAG index; images run both vision
     operations (reporting native-only refusals truthfully); PDFs are parsed
-    only when the existing vision engine has its PDF extractor; everything
-    else remains stored and is reported as ``not parsed``.
+    only when the existing vision engine has its PDF extractor; CAD STEP/STL
+    files parse through the kernel-gated CAD engine; KiCad boards, Gerber
+    layers and Excellon drills parse through the PCB engine. Everything else
+    remains stored and is reported as ``not parsed``.
+
+    ``starting_design`` is the highest-precedence parsed design attachment
+    (KiCad PCB > Gerber/drill set > CAD) and is only handed to the planner
+    when the prompt asks to use the attachment.
     """
     lines: list[str] = []
     errors: list[dict[str, Any]] = []
+    design_candidates: dict[str, dict[str, Any]] = {}
+    gerber_files: list[dict[str, Any]] = []
     if not attachment_ids:
-        return lines, errors
+        return lines, errors, None
 
     for raw_id in attachment_ids:
         aid = str(raw_id).strip()
@@ -494,13 +537,252 @@ async def _process_attachments(
                 )
             continue
 
+        if suffix in ATTACHMENT_CAD_SUFFIXES:
+            from src.engines.cad.engine import CADEngine
+
+            try:
+                cad_result = await asyncio.to_thread(
+                    CADEngine().execute, "parse", {"artifact_id": aid}
+                )
+                parsed = {"success": True, "result": cad_result.result}
+            except TrinityError as exc:
+                parsed = {"success": False, "errors": [exc.to_dict()]}
+            if not parsed.get("success"):
+                errors.extend(
+                    _attachment_errors(
+                        parsed,
+                        artifact_id=aid,
+                        engine="cad",
+                        operation="parse",
+                    )
+                )
+                if _first_error_code(parsed) == "capability_unavailable":
+                    lines.append(
+                        f"- {aid}: not parsed — needs CAD kernel "
+                        f"(OpenCascade/OCP) ({_attachment_error_text(parsed)})"
+                    )
+                else:
+                    lines.append(
+                        f"- {aid}: not parsed — {_attachment_error_text(parsed)}"
+                    )
+                continue
+            data = dict(parsed.get("result") or {})
+            fmt = str(data.get("format") or suffix)
+            size = data.get("size_mm") or {}
+            bbox = data.get("bounding_box_mm") or {}
+            bbox_min = ", ".join(
+                _format_number(value) for value in (bbox.get("min") or [])
+            )
+            bbox_max = ", ".join(
+                _format_number(value) for value in (bbox.get("max") or [])
+            )
+            counts = (
+                f"{data.get('solid_count', 0)} solid(s), "
+                f"{data.get('shell_count', 0)} shell(s), "
+                f"{data.get('face_count', 0)} faces"
+            )
+            if fmt == "stl" and data.get("triangle_count") is not None:
+                counts += f", {data.get('triangle_count')} triangles"
+            lines.append(
+                f"- {aid}: parsed by cad/parse — {fmt.upper()} "
+                f"{_format_number(size.get('x'))} x "
+                f"{_format_number(size.get('y'))} x "
+                f"{_format_number(size.get('z'))} mm; bounding box "
+                f"({bbox_min}) to ({bbox_max}) mm; {counts}; "
+                f"kernel {data.get('kernel')}"
+            )
+            design_candidates.setdefault(
+                "cad", {"kind": "cad", "artifact_id": aid, **data}
+            )
+            continue
+
+        if suffix in ATTACHMENT_PCB_SUFFIXES:
+            from src.engines.pcb import PcbEngine
+
+            try:
+                pcb_result = await asyncio.to_thread(
+                    PcbEngine().execute, "parse", {"artifact_id": aid}
+                )
+                parsed = {"success": True, "result": pcb_result.result}
+            except TrinityError as exc:
+                parsed = {"success": False, "errors": [exc.to_dict()]}
+            if not parsed.get("success"):
+                errors.extend(
+                    _attachment_errors(
+                        parsed,
+                        artifact_id=aid,
+                        engine="pcb",
+                        operation="parse",
+                    )
+                )
+                lines.append(
+                    f"- {aid}: not parsed — {_attachment_error_text(parsed)}"
+                )
+                continue
+            data = dict(parsed.get("result") or {})
+            fmt = str(data.get("format") or "")
+            if fmt == "kicad_pcb":
+                components = data.get("components") or []
+                component_parts: list[str] = []
+                for component in components:
+                    nets = ", ".join(
+                        str(net) for net in (component.get("nets") or [])
+                    ) or "no nets"
+                    component_parts.append(
+                        f"{component.get('ref')}="
+                        f"{component.get('value') or component.get('part')} "
+                        f"@ {_format_number(component.get('x_mm'))},"
+                        f"{_format_number(component.get('y_mm'))} mm [{nets}]"
+                    )
+                thickness_text = (
+                    f", {_format_number(data.get('thickness_mm'))} mm thick"
+                    if data.get("thickness_mm") is not None
+                    else ""
+                )
+                net_names = ", ".join(
+                    str(name) for name in (data.get("net_names") or [])
+                ) or "none"
+                detail = (
+                    f"KiCad PCB {_format_number(data.get('width_mm'))} x "
+                    f"{_format_number(data.get('height_mm'))} mm"
+                    f"{thickness_text}; {len(components)} components"
+                )
+                if component_parts:
+                    detail += f" ({'; '.join(component_parts)})"
+                detail += (
+                    f"; {data.get('net_count', len(data.get('nets') or []))} "
+                    f"nets: {net_names}"
+                )
+                lines.append(f"- {aid}: parsed by pcb/parse — {detail}")
+                design_candidates.setdefault(
+                    "kicad_pcb",
+                    {"kind": "kicad_pcb", "artifact_id": aid, **data},
+                )
+            elif fmt == "gerber":
+                detail = (
+                    f"Gerber {data.get('layer')} "
+                    f"{_format_number(data.get('width_mm'))} x "
+                    f"{_format_number(data.get('height_mm'))} mm, "
+                    f"{data.get('coordinate_count', 0)} coordinates "
+                    f"({data.get('units')})"
+                )
+                lines.append(f"- {aid}: parsed by pcb/parse — {detail}")
+                gerber_files.append({"artifact_id": aid, **data})
+            elif fmt == "drill":
+                tools_text = ", ".join(
+                    f"{tool.get('tool')}="
+                    f"{_format_number(tool.get('diameter_mm'))} mm"
+                    for tool in (data.get("tools") or [])
+                ) or "none"
+                detail = (
+                    f"Excellon drill {data.get('hole_count', 0)} holes in "
+                    f"{_format_number(data.get('width_mm'))} x "
+                    f"{_format_number(data.get('height_mm'))} mm, "
+                    f"{data.get('tool_count', 0)} tools: {tools_text} "
+                    f"({data.get('units')})"
+                )
+                lines.append(f"- {aid}: parsed by pcb/parse — {detail}")
+                gerber_files.append({"artifact_id": aid, **data})
+            else:
+                lines.append(
+                    f"- {aid}: parsed by pcb/parse — {fmt or suffix} file"
+                )
+            continue
+
         label = f"'.{suffix}'" if suffix else "a file without an extension"
         lines.append(
             f"- {aid}: not parsed — no parser for {label} attachments; "
             "stored only"
         )
 
-    return lines, errors
+    if gerber_files:
+        layers = [
+            layer
+            for layer in _GERBER_LAYER_ORDER
+            if any(item.get("layer") == layer for item in gerber_files)
+        ]
+        edge_files = [
+            item for item in gerber_files if item.get("layer") == "Edge.Cuts"
+        ]
+        extent_files = edge_files or gerber_files
+        boxes = [
+            item.get("bounding_box_mm") or {} for item in extent_files
+        ]
+        min_x = round(min(float(box.get("min_x", 0.0)) for box in boxes), 6)
+        min_y = round(min(float(box.get("min_y", 0.0)) for box in boxes), 6)
+        max_x = round(max(float(box.get("max_x", 0.0)) for box in boxes), 6)
+        max_y = round(max(float(box.get("max_y", 0.0)) for box in boxes), 6)
+        width = round(max_x - min_x, 6)
+        height = round(max_y - min_y, 6)
+        if edge_files:
+            outline_source = "Edge.Cuts"
+            outline_note = (
+                f"Edge.Cuts outline {_format_number(width)} x "
+                f"{_format_number(height)} mm"
+            )
+            design_note = None
+        else:
+            outline_source = "coordinate union"
+            design_note = (
+                "no Edge.Cuts outline file attached; union coordinate extent "
+                "reported"
+            )
+            outline_note = (
+                "no Edge.Cuts outline file attached; union extent "
+                f"{_format_number(width)} x {_format_number(height)} mm"
+            )
+        lines.append(
+            f"- Gerber/drill set: layers {', '.join(layers)}; {outline_note}"
+        )
+        primary_id = (
+            str(edge_files[0]["artifact_id"])
+            if edge_files
+            else str(gerber_files[0]["artifact_id"])
+        )
+        files_summary: list[dict[str, Any]] = []
+        for item in gerber_files:
+            entry: dict[str, Any] = {
+                "artifact_id": item.get("artifact_id"),
+                "suffix": item.get("extension"),
+                "layer": item.get("layer"),
+                "format": item.get("format"),
+                "width_mm": item.get("width_mm"),
+                "height_mm": item.get("height_mm"),
+            }
+            if item.get("format") == "drill":
+                entry["hole_count"] = item.get("hole_count")
+                entry["tools"] = item.get("tools") or []
+            else:
+                entry["coordinate_count"] = item.get("coordinate_count")
+            files_summary.append(entry)
+        gerber_design: dict[str, Any] = {
+            "kind": "gerber",
+            "artifact_id": primary_id,
+            "layers": layers,
+            "outline": {
+                "min_x_mm": min_x,
+                "min_y_mm": min_y,
+                "max_x_mm": max_x,
+                "max_y_mm": max_y,
+                "width_mm": width,
+                "height_mm": height,
+                "source": outline_source,
+                "has_edge_cuts": bool(edge_files),
+            },
+            "width_mm": width,
+            "height_mm": height,
+            "files": files_summary,
+        }
+        if design_note:
+            gerber_design["note"] = design_note
+        design_candidates.setdefault("gerber", gerber_design)
+
+    starting_design = (
+        design_candidates.get("kicad_pcb")
+        or design_candidates.get("gerber")
+        or design_candidates.get("cad")
+    )
+    return lines, errors, starting_design
 
 
 def _with_attachment_outcomes(
@@ -864,11 +1146,21 @@ async def run_prompt(
     attachment_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Run one prompt end to end and return answer/files/calculations/docs."""
-    parsed = llm_parse_intent_and_plan(prompt, mode=mode, engine=engine)
+    normalized_mode = (mode or "inspect").strip().lower() or "inspect"
+    attachment_lines, attachment_errors, starting_design = (
+        await _process_attachments(attachment_ids)
+    )
+    if starting_design is not None and _prompt_requests_attachment(prompt):
+        parsed = llm_parse_intent_and_plan(
+            prompt,
+            mode=mode,
+            engine=engine,
+            starting_design=starting_design,
+        )
+    else:
+        parsed = llm_parse_intent_and_plan(prompt, mode=mode, engine=engine)
     routed = parsed["intent"]
     plan = parsed["plan"]
-    normalized_mode = (mode or "inspect").strip().lower() or "inspect"
-    attachment_lines, attachment_errors = await _process_attachments(attachment_ids)
 
     if normalized_mode in ("fix", "explain"):
         response = await _run_record_mode(

@@ -36,7 +36,44 @@ def _routed_call(routed):
     return engine, operation, parameters
 
 
-def _design_template(routed):
+def _seed_pcb_parameters_from_design(
+    parameters: dict[str, Any], starting_design: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Seed PCB generate params from a parsed KiCad board when fields missing."""
+    if not isinstance(starting_design, dict) or starting_design.get("kind") != "kicad_pcb":
+        return dict(parameters)
+    seeded = dict(parameters)
+    for key in ("width_mm", "height_mm", "thickness_mm"):
+        if seeded.get(key) is None and starting_design.get(key) is not None:
+            seeded[key] = starting_design[key]
+    if not seeded.get("components") and starting_design.get("components"):
+        components: list[dict[str, Any]] = []
+        for item in starting_design.get("components") or []:
+            if not isinstance(item, dict):
+                continue
+            component: dict[str, Any] = {
+                "ref": item.get("ref"),
+                "part": item.get("part") or item.get("value") or item.get("ref"),
+                "value": item.get("value") or item.get("part") or item.get("ref"),
+                "footprint": item.get("footprint") or item.get("part") or "",
+                "nets": [
+                    str(net)
+                    for net in (item.get("nets") or [])
+                    if str(net).strip()
+                ],
+                "parameters": {},
+            }
+            for axis in ("x_mm", "y_mm", "rotation_deg"):
+                if item.get(axis) is not None:
+                    component["parameters"][axis] = item.get(axis)
+            if item.get("layer"):
+                component["parameters"]["layer"] = item.get("layer")
+            components.append(component)
+        seeded["components"] = components
+    return seeded
+
+
+def _design_template(routed, starting_design: dict[str, Any] | None = None):
     """Fixed CAD -> PCB -> firmware -> verify template.
 
     The routed engine decides where the template starts; the remaining steps
@@ -70,7 +107,9 @@ def _design_template(routed):
     else:
         # Explicit PCB request: start the fixed template at the PCB step.
         pcb_depends = []
-        pcb_parameters = dict(parameters)
+        pcb_parameters = _seed_pcb_parameters_from_design(
+            dict(parameters), starting_design
+        )
         pcb_parameters.setdefault("width_mm", 50.0)
         pcb_parameters.setdefault("height_mm", 40.0)
         if not pcb_parameters.get("components"):
@@ -123,18 +162,26 @@ def _single_engine_template(routed):
     return [_step(step_id, engine, operation, parameters)]
 
 
-def plan_workflow(routed):
+def plan_workflow(routed, starting_design: dict[str, Any] | None = None):
     """Return a deterministic workflow plan with steps and status.
 
     The planner is rule-based: it selects a fixed template from the routed
     engine. No LLM, no fabricated outputs.
     """
     engine = str((routed or {}).get("engine") or "").strip().lower()
+    operation = str((((routed or {}).get("params") or {}).get("operation")) or "").strip().lower()
+
+    # Parsed attachment inspections are single-engine facts, not full designs.
+    if engine in _DESIGN_ENGINES and operation == "parse":
+        return {
+            "template": "single_engine",
+            "steps": _single_engine_template(routed),
+        }
 
     if engine in _DESIGN_ENGINES:
         return {
             "template": "cad_pcb_firmware_verify",
-            "steps": _design_template(routed),
+            "steps": _design_template(routed, starting_design=starting_design),
         }
 
     return {
