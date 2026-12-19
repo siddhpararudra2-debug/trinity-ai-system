@@ -1,6 +1,6 @@
 {
   "provenance": "Hand-catalogued percent-level price points for India-dominant parts distributors (Robu, Kitsune, Maker's, Sciencerecu, BME680/BMP380 etc). Prices are INR; a null price means the part is explicitly unpriced (never a guess). Updated 2026-11-05",
-  "updated_on": "2026-11-07",
+  "updated_on": "2026-12-19",
   "parts": [
     {
       "id": "p-mcu-001",
@@ -11,7 +11,20 @@
       "bom_value": null,
       "bom_package": "breakout",
       "source": "India catalog",
-      "price_note": "Unpriced - India catalog"
+      "price_note": "Unpriced - India catalog",
+      "aliases": [
+        "esp32",
+        "ESP32-WROOM-32",
+        "ESP32-WROOM-32E"
+      ],
+      "datasheet": {
+        "voltage_range_v": [
+          3.0,
+          3.6
+        ],
+        "pin_count": 38,
+        "package": "ESP32-WROOM-32"
+      }
     },
     {
       "id": "p-mcu-002",
@@ -110,7 +123,20 @@
       "bom_value": null,
       "bom_package": "module",
       "source": "India catalog",
-      "price_note": "Unpriced - India catalog"
+      "price_note": "Unpriced - India catalog",
+      "aliases": [
+        "imu",
+        "MPU6050",
+        "MPU-6050"
+      ],
+      "datasheet": {
+        "voltage_range_v": [
+          2.375,
+          3.46
+        ],
+        "pin_count": 24,
+        "package": "QFN-24"
+      }
     },
     {
       "id": "p-sensor-006",
@@ -154,7 +180,13 @@
       "bom_value": null,
       "bom_package": "0-10Mohm",
       "source": "India catalog",
-      "price_note": "Unpriced - India catalog"
+      "price_note": "Unpriced - India catalog",
+      "aliases": [
+        "resistor"
+      ],
+      "datasheet": {
+        "pin_count": 2
+      }
     },
     {
       "id": "p-passive-002",
@@ -165,7 +197,14 @@
       "bom_value": null,
       "bom_package": "100nF",
       "source": "India catalog",
-      "price_note": "Unpriced - India catalog"
+      "price_note": "Unpriced - India catalog",
+      "aliases": [
+        "capacitor",
+        "cap"
+      ],
+      "datasheet": {
+        "pin_count": 2
+      }
     },
     {
       "id": "p-passive-003",
@@ -220,7 +259,20 @@
       "bom_value": null,
       "bom_package": "TO-220",
       "source": "India catalog",
-      "price_note": "Unpriced - India catalog"
+      "price_note": "Unpriced - India catalog",
+      "aliases": [
+        "regulator",
+        "7805",
+        "LM7805"
+      ],
+      "datasheet": {
+        "voltage_range_v": [
+          7.0,
+          35.0
+        ],
+        "pin_count": 3,
+        "package": "TO-220"
+      }
     },
     {
       "id": "p-power-003",
@@ -429,7 +481,14 @@
       "bom_value": null,
       "bom_package": "20mA",
       "source": "India catalog",
-      "price_note": "Unpriced - India catalog"
+      "price_note": "Unpriced - India catalog",
+      "aliases": [
+        "led"
+      ],
+      "datasheet": {
+        "pin_count": 2,
+        "package": "5mm"
+      }
     },
     {
       "id": "p-led-002",
@@ -946,7 +1005,20 @@
       "bom_value": null,
       "bom_package": "25V",
       "source": "India catalog",
-      "price_note": "Unpriced - India catalog"
+      "price_note": "Unpriced - India catalog",
+      "aliases": [
+        "10uF",
+        "C1206",
+        "1206 10uF"
+      ],
+      "datasheet": {
+        "voltage_range_v": [
+          0.0,
+          25.0
+        ],
+        "pin_count": 2,
+        "package": "C1206"
+      }
     },
     {
       "id": "p-passive-015",
@@ -1617,7 +1689,19 @@
       "bom_value": null,
       "bom_package": "3.3V",
       "source": "India catalog",
-      "price_note": "Unpriced - India catalog"
+      "price_note": "Unpriced - India catalog",
+      "aliases": [
+        "MP1584",
+        "MP1584EN"
+      ],
+      "datasheet": {
+        "voltage_range_v": [
+          4.5,
+          28.0
+        ],
+        "pin_count": 8,
+        "package": "DFN"
+      }
     },
     {
       "id": "p-power-014",
@@ -1783,6 +1867,67 @@
       "bom_package": "20mA",
       "source": "India catalog",
       "price_note": "Unpriced - India catalog"
+    },
+    {
+      "id": "p-mcu-021",
+      "name": "STM32F407 LQFP100 MCU",
+      "category": "mcu",
+      "price_inr": null,
+      "last_updated_on": "2026-12-19",
+      "bom_value": "STM32F407",
+      "bom_package": "LQFP100",
+      "source": "India catalog",
+      "price_note": "Unpriced - India catalog",
+      "aliases": [
+        "STM32F407",
+        "STM32F407VGT6"
+      ],
+      "datasheet": {
+        "voltage_range_v": [
+          1.8,
+          3.6
+        ],
+        "pin_count": 100,
+        "package": "LQFP100"
+      }
+    },
+    {
+      "id": "p-passive-021",
+      "name": "1k 1/4W resistor R1206",
+      "category": "passive",
+      "price_inr": null,
+      "last_updated_on": "2026-12-19",
+      "bom_value": "1k",
+      "bom_package": "R1206",
+      "source": "India catalog",
+      "price_note": "Unpriced - India catalog",
+      "aliases": [
+        "R1206 1k"
+      ],
+      "datasheet": {
+        "pin_count": 2,
+        "package": "R1206"
+      }
+    },
+    {
+      "id": "p-passive-022",
+      "name": "1206 2k2 resistor",
+      "category": "passive",
+      "price_inr": null,
+      "last_updated_on": "2026-12-19",
+      "bom_value": "2k2",
+      "bom_package": "R1206",
+      "source": "India catalog",
+      "price_note": "Unpriced - India catalog",
+      "aliases": [
+        "2k2",
+        "2.2k",
+        "R1206 2k2"
+      ],
+      "datasheet": {
+        "pin_count": 2,
+        "package": "R1206"
+      }
     }
   ]
 }

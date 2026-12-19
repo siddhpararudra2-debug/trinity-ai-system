@@ -143,7 +143,7 @@ def test_maintained_csv_source_exists_and_covers_catalog_ids_without_inventing_p
     catalog = json.loads(Path("src/engines/parts/parts.json").read_text(encoding="utf-8"))["parts"]
     ids = {part["id"] for part in catalog}
     source_ids = {row["id"] for row in rows}
-    assert len(rows) == len(catalog) == 162
+    assert len(rows) == len(catalog) == 165
     assert source_ids == ids
     assert all(row["price_inr"].strip() == "" for row in rows) or any(row["price_inr"].strip() for row in rows)
     assert all(row["source"].strip() for row in rows)
