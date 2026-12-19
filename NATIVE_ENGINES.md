@@ -81,22 +81,14 @@ separate `--exec` call because it is not a product capability.
 The frontend reaches these only through `GET /api/engines` (capability lists)
 and `POST /api/execute`; it has no separate native transport.
 
-## CAD — direct CLI only
+## CAD
 
-Native CAD (`generate`, `describe`, `boolean`) is **not** in
-`NATIVE_ENGINES`. Python `CADEngine` is the production CAD path: it always
-writes STL/GLB/JSON and only uses a kernel for STEP. Bridging native CAD
-would silently change the shape of the CAD result and the STEP story, so it
-is deliberately reachable only by the documented direct CLI:
-
-```powershell
-'{"request_id":"cad-1","engine":"cad","operation":"describe","parameters":{}}' |
-    Trinity.exe --exec
-```
-
-The direct CLI shape is validated by `tests/native/run_native_checks.ps1`
-and recorded under `tests/native-fixtures/cad/`. It is **not** an API
-capability and is never advertised by `/api/engines`.
+Native CAD is bridged into `/api/execute` when the native host is `NATIVE_OK`
+(see the CAD contract below). Python `CADEngine` remains the registered fallback
+when native is `NATIVE_MISSING`; a `NATIVE_BROKEN` host fails loudly (no silent
+fallback). The direct CLI shape is validated by
+`tests/native/run_native_checks.ps1` and recorded under
+`tests/native-fixtures/cad/`.
 
 ## Bridged engines
 
@@ -230,12 +222,34 @@ Fixture: `tests/native-fixtures/research/` (`01_search_empty`,
 `02_daemon_index_search` — the daemon indexes a note and gets one hit; the
 single-shot `--exec` path always starts empty).
 
+### CAD
+
+The native CAD binary is bridged into `/api/execute` as engine `cad` only when
+`native_status()` is `NATIVE_OK`. When `NATIVE_MISSING`, the Python CAD engine
+remains registered. When `NATIVE_BROKEN`, the registry registers a
+`NativeBrokenEngine` placeholder (no advertised operations) so `/api/execute`
+fails loudly with `engine_execution_error` naming the broken native state; no
+silent fallback.
+
+The bridge maps native CAD output onto the Python CAD result shape so the UI
+and artifact handling do not change. Native artifacts (`stl`, `json`, and any
+other reported pending artifact) are copied/registered through the same
+`pending_artifacts` path as other bridged engines.
+
+| Python op | Native op | Key parameters | Result / contract |
+| --- | --- | --- | --- |
+| `generate` | `generate` | `type` (part name, e.g. `enclosure`/`mounting_plate`/`standoff`), `parameters` (part-specific dict; enclosure: `length`, `width`, `height`, `wall_thickness` in mm), `outputs` (optional list, e.g. `["stl","json"]`) | Returns Python-CAD-shaped `result`: `type`, `spec` (`{"type","units":"mm","parameters":<request parameters>}`), `triangle_count`, `bounding_box_mm` (`[[minx,miny,minz],[maxx,maxy,maxz]]`). Pending artifacts carry native geometry outputs (STL/JSON) with the same artifact registration path. |
+| `boolean` | `boolean` | `mode` (`subtract` supported by fixture/contract), `a` (`{"type":...,"parameters"?:...}`), `b` (`{"type":...,"parameters"?:...}`), `outputs` (optional) | Returns CAD-shaped `result`: `type` (`boolean`), `spec` (`{"type":"boolean","mode","a","b"}`), `triangle_count`, and native boolean fields (`mode`, `a_type`, `b_type`, `outcome`, `volumes`) when provided. Geometry artifacts (STL/JSON) registered as pending artifacts. |
+| `describe` | `describe` | (none) | Returns native describe payload (`engine`, `capabilities`, `supported_types`, etc.) as `result`; used for diagnostics/contract checks. |
+
+Fixture: `tests/native-fixtures/cad/` (`01_describe`, `02_generate_enclosure`,
+`03_boolean_subtract`).
+
 ## Native operations that are deliberately not bridged
 
 These exist in the binary but have no Python mapping and are not advertised:
-`cad/*` (direct CLI only, see above), `pcb/create_board` extras
-`add_component`/`place_component`, firmware `describe`, research
-`index_document`/`list_documents`/`clear_index`/`export_index`/`summarize_results`,
+`pcb/create_board` extras `add_component`/`place_component`, firmware `describe`,
+research `index_document`/`list_documents`/`clear_index`/`export_index`/`summarize_results`,
 simulation project/export operations, robotics project/IK/URDF operations,
-and every `describe` op. Adding one to `NATIVE_ENGINES` requires a real
-parameter contract, a live check, and a fixture here.
+and other engine `describe` ops not listed above. Adding one to `NATIVE_ENGINES`
+requires a real parameter contract, a live check, and a fixture here.
