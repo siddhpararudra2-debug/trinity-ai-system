@@ -586,8 +586,9 @@ def _return_worker(worker: _EngineProcessWorker) -> None:
 
 
 def _should_run_in_worker_process(engine: Any) -> bool:
-    if getattr(engine, "process_isolated", False):
-        return True
+    explicit = getattr(engine, "process_isolated", None)
+    if explicit is not None:
+        return bool(explicit)
     cls = type(engine)
     mod = getattr(cls, "__module__", "")
     if not mod.startswith("src.engines."):
