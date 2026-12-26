@@ -10,6 +10,12 @@ import './globals.css';
 // Set NEXT_PUBLIC_TRINITY_SITE_URL in deployment to the public origin.
 const siteUrl = process.env.NEXT_PUBLIC_TRINITY_SITE_URL ?? 'http://localhost:3000';
 
+// QA-026.1: next.config.ts sets basePath '/app', but metadata image URLs are
+// resolved against metadataBase without applying basePath, so a bare
+// '/og-image.png' resolves to <origin>/og-image.png and 404s. The public
+// file is actually served at /app/og-image.png in every serving mode.
+const ogImageUrl = '/app/og-image.png';
+
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
@@ -33,7 +39,7 @@ export const metadata: Metadata = {
     description: 'Deterministic engines generate and validate engineering artifacts with full provenance.',
     images: [
       {
-        url: '/og-image.png',
+        url: ogImageUrl,
         width: 1200,
         height: 630,
         alt: 'Trinity AI — Design. Simulate. Validate. Deterministically.',
@@ -44,7 +50,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'Trinity AI — Engineering Operating System',
     description: 'Deterministic engines generate and validate engineering artifacts with full provenance.',
-    images: ['/og-image.png'],
+    images: [ogImageUrl],
   },
 };
 
