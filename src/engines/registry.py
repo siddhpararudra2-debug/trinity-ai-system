@@ -60,8 +60,10 @@ def bootstrap_engines() -> None:
     from src.engines.robotics.engine import RoboticsEngine
     from src.engines.simulation.engine import SimulationEngine
     from src.engines.vision.engine import VisionEngine
+    from src.engines.literature import LiteratureEngine
 
     registry.register(MathEngine())
+    registry.register(LiteratureEngine())
     # Three-state resolution: a file that exists but cannot boot is BROKEN,
     # not MISSING. Only a successful probe earns the bridge registrations;
     # a broken host gets truthful placeholders instead of silent fallbacks.
