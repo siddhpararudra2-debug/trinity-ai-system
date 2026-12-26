@@ -16,9 +16,9 @@ unverified on machines without the local embedding model installed).
 **All M25-M29 milestones completed:**
 
 - **M25**: 3 API routes verified (`bom.csv` 404/409 handling, `bom/rebuild` via save_record, and the `from-design` create-record path). Note: the `POST /api/projects/from-design` route is **not registered** in the current build — the dangling decorator was removed (see `tests/test_route_table.py`); create records via `POST /api/projects/from-reference/{design_id}` or `PUT /api/projects/{id}`.
-- **M26**: BOM CSV export and rebuild functional; status differentiation via GPIO39 C03 pin mapping verified. The `/designs` and `/designs/view` pages described here are **not present** in the current frontend; design records are API-only, and the `/projects` page is the artifacts & jobs view.
+- **M26**: BOM CSV export and rebuild functional; status differentiation via GPIO39 C03 pin mapping verified. The `/designs/view` page **is present** in the current frontend (`frontend/app/designs/view/page.tsx`; G21 DONE in `GAPS.md`) — design records are viewable in the UI as well as via the API, and the `/projects` page is the artifacts & jobs view.
 - **M27**: 10 library designs (grown from 3); 4 API routes (`reference`, `match?tags=`, `projects/from-reference`, `candidates/{id}`); convention 9 fields on all 162 parts; `lookup_by_value_package()` matching logic in `catalog.py`; `tools/reference/review.py` CLI for promote/demote/search created
-- **M28**: 3 API routes (`/parts` — 162 parts, `/fabs` — 15 fabs, `/projects/{id}/bom-priced.csv` — priced BOM CSV); convention 9 fields on all 162 parts; `lookup_by_value_package()` matching logic; `tools/parts/import_prices.py` CLI. The Parts/Fabs frontend pages named here are not present in the current frontend; the data is served by the API and the `/projects` page reads the CAD catalog.
+- **M28**: 3 API routes (`/parts` — 162 parts, `/fabs` — 15 fabs, `/projects/{id}/bom-priced.csv` — priced BOM CSV); convention 9 fields on all 162 parts; `lookup_by_value_package()` matching logic; `tools/parts/import_prices.py` CLI. The Parts/Fabs data is served by the API and browsable in the UI at `/parts-and-fabs` (`frontend/app/parts-and-fabs/page.tsx`; G23 DONE in `GAPS.md`); the `/projects` page reads the CAD catalog.
 - **M29**: Eval set grown from 30→38 prompts (8 new added); `MILESTONES.md` created; `README.md` updated; `work.md` updated with M25-M29 milestones; 4 test assertion fixes applied
 
 ### Key Metrics (current, `f00786c`)
@@ -32,7 +32,7 @@ unverified on machines without the local embedding model installed).
 - M28: `/parts`, `/fabs`, `/projects/{id}/bom-priced.csv`
 
 ### Frontend TypeScript Status
-The pre-existing TypeScript/module-resolution errors described in the original Stage 12 notes were fixed in `57feafc` and `4074c5a`; CI is green. A local `npm run build` still needs `npm ci` in `frontend/` first because no `node_modules` is committed. The `fabs_page.tsx` / `parts_page.tsx` pages mentioned here are not part of the current frontend.
+The pre-existing TypeScript/module-resolution errors described in the original Stage 12 notes were fixed in `57feafc` and `4074c5a`; CI is green. A local `npm run build` still needs `npm ci` in `frontend/` first because no `node_modules` is committed. Parts and fabs browsing ships as the combined `/parts-and-fabs` page (`frontend/app/parts-and-fabs/page.tsx`); there are no separate `fabs_page.tsx` / `parts_page.tsx` files.
 
 ### Stage 13 — Accounts, Billing, Trust Plans (done)
 
