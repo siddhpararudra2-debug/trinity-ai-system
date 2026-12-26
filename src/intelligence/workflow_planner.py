@@ -12,6 +12,22 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from src.core.errors import RequestValidationError
+
+
+class FirmwareContextError(RequestValidationError, ValueError):
+    """Raised when a workflow firmware step lacks required board/PCB context."""
+
+
+_BOARD_CONTEXT_KEYS = ("mcu", "board", "board_id", "project", "pins")
+
+
+def _has_explicit_board_context(parameters: dict[str, Any]) -> bool:
+    return any(
+        parameters.get(key) not in (None, "", [], {})
+        for key in _BOARD_CONTEXT_KEYS
+    )
+
 # Engines that form the fixed design template: CAD -> PCB -> firmware -> verify.
 _DESIGN_ENGINES = frozenset({"cad", "pcb"})
 
@@ -262,8 +278,21 @@ def _mixed_template(routed: dict[str, Any]) -> list[dict[str, Any]]:
         step_id = _piece_step_id(engine, operation, index, seen_ids)
 
         depends_on: list[str] = []
-        if engine == "firmware" and "pcb" in last_by_engine:
-            depends_on = [last_by_engine["pcb"]]
+        if engine == "firmware":
+            if "pcb" in last_by_engine:
+                depends_on = [last_by_engine["pcb"]]
+            elif not _has_explicit_board_context(parameters):
+                raise FirmwareContextError(
+                    "Firmware step in mixed workflow requires an upstream 'pcb' step "
+                    "or explicit board parameters ('mcu', 'board', 'board_id', "
+                    "'project', or 'pins'); missing board context",
+                    details={
+                        "step_id": step_id,
+                        "engine": "firmware",
+                        "operation": operation,
+                        "required_any_of": ["upstream pcb step", *_BOARD_CONTEXT_KEYS],
+                    },
+                )
         elif engine == "verification":
             depends_on = list(all_step_ids)
 
