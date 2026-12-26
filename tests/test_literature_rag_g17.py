@@ -32,7 +32,7 @@ def test_ingest_three_documents_and_targeted_query_returns_right_one(monkeypatch
     from src.rag import RagPipeline
 
     pipeline = RagPipeline()
-    monkeypatch.setattr("src.api.routes._literature_rag", pipeline)
+    monkeypatch.setattr("src.rag.literature._shared_pipeline", pipeline)
     with TestClient(app) as client:
         ingest = client.post("/api/rag/ingest", json={"documents": DOCS})
         assert ingest.status_code == 200, ingest.text

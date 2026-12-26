@@ -29,7 +29,7 @@ FIXTURES = Path(__file__).parent / "gerber-fixtures" / "out"
 @pytest.fixture()
 def client(monkeypatch):
     monkeypatch.delenv("TRINITY_NATIVE_EXEC", raising=False)
-    monkeypatch.setattr("src.api.routes._literature_rag", RagPipeline())
+    monkeypatch.setattr("src.rag.literature._shared_pipeline", RagPipeline())
     with TestClient(app) as test_client:
         # The no-native lazy resolution must give the Python vision fallback.
         monkeypatch.setattr(
