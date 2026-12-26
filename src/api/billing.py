@@ -42,9 +42,11 @@ from src.api.accounts import (
     verify_signed_token,
 )
 from src.core.config import (
+    KNOWN_DUMMY_SECRETS,
     RAZORPAY_CGST_RATE,
     RAZORPAY_GST_RATE,
     RAZORPAY_KEY_ID,
+    RAZORPAY_KEY_SECRET,
     RAZORPAY_PLAN_ANNUAL,
     RAZORPAY_PLAN_ANNUAL_DAYS,
     RAZORPAY_PLAN_ANNUAL_PRICE_INR,
@@ -60,7 +62,11 @@ from src.core.config import (
     TRINITY_REFUND_CANCELLATION,
     settings,
 )
-from src.core.errors import RequestValidationError, WebhookSignatureError
+from src.core.errors import (
+    BillingUnavailableError,
+    RequestValidationError,
+    WebhookSignatureError,
+)
 from src.db.database import get_connection
 from src.models.schemas import BillingCheckoutRequest
 
@@ -145,10 +151,27 @@ def _gst_breakdown(price_inr: int) -> dict[str, int]:
     }
 
 
+def _is_real_config(value: str | None) -> bool:
+    """Return True only when a billing setting is non-empty and non-dummy."""
+    cleaned = (value or "").strip()
+    return bool(cleaned) and cleaned not in KNOWN_DUMMY_SECRETS
+
+
+def _billing_config_state() -> tuple[bool, list[str]]:
+    """Return ``(configured, missing_or_dummy_names)`` for paid Razorpay checkout."""
+    required = (
+        ("RAZORPAY_KEY_ID", RAZORPAY_KEY_ID),
+        ("RAZORPAY_KEY_SECRET", RAZORPAY_KEY_SECRET),
+        ("RAZORPAY_WEBHOOK_SECRET", RAZORPAY_WEBHOOK_SECRET),
+    )
+    missing = [name for name, val in required if not _is_real_config(val)]
+    return not missing, missing
+
+
 def _verify_signature(body: bytes, signature: str) -> bool:
-    if not RAZORPAY_WEBHOOK_SECRET:
-        # Fail closed: a deployment without a webhook secret must not
-        # accept unsigned (or forged) state changes.
+    if not _is_real_config(RAZORPAY_WEBHOOK_SECRET):
+        # Fail closed: a deployment without a real webhook secret must not
+        # accept unsigned, forged, or dummy-signed state changes.
         return False
     expected = hmac.new(
         RAZORPAY_WEBHOOK_SECRET.encode("utf-8"), body, hashlib.sha256
@@ -511,21 +534,26 @@ def _public(row: dict[str, Any]) -> dict[str, Any]:
 
 @router.get("/plans")
 def plans() -> dict[str, Any]:
-    """Public pricing from config; signed-out visitors see the catalog."""
+    """Public pricing from config; paid checkout is gated on full Razorpay config."""
+    billing_available, missing = _billing_config_state()
     catalog = [
         {
             "plan_id": plan_id,
             "name": meta["name"],
             "period_days": meta["period_days"],
             "trial": meta["trial"],
+            "checkout_enabled": True if meta["trial"] else billing_available,
             **_gst_breakdown(int(meta["price_inr"])),
         }
         for plan_id, meta in _plan_catalog().items()
         if plan_id  # unset env ids are not sellable plans
     ]
-    return {
+    payload: dict[str, Any] = {
         "provider": "razorpay",
-        "key_id": RAZORPAY_KEY_ID,
+        "billing_available": billing_available,
+        "billing_unavailable": not billing_available,
+        "checkout_enabled": billing_available,
+        "key_id": RAZORPAY_KEY_ID if billing_available else None,
         "gst": {
             "rate": RAZORPAY_GST_RATE,
             "cgst_rate": RAZORPAY_CGST_RATE,
@@ -533,6 +561,13 @@ def plans() -> dict[str, Any]:
         },
         "plans": catalog,
     }
+    if not billing_available:
+        payload["unavailable_reason"] = (
+            "billing_unavailable: configure real RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, "
+            "and RAZORPAY_WEBHOOK_SECRET values before enabling paid checkout"
+        )
+        payload["missing_configuration"] = missing
+    return payload
 
 
 @router.post("/checkout")
@@ -572,6 +607,12 @@ def checkout(
             "subscription": _public(subscription),
             "refund_policy": TRINITY_REFUND_CANCELLATION,
         }
+    billing_available, missing = _billing_config_state()
+    if not billing_available:
+        raise BillingUnavailableError(
+            "Paid billing checkout is unavailable until Razorpay key and webhook secrets are configured",
+            details={"billing_unavailable": True, "missing": missing},
+        )
     return {
         "mode": "inline",
         "plan_id": plan_id,
@@ -598,7 +639,7 @@ async def webhook(
     if not _verify_signature(body, x_razorpay_signature):
         raise WebhookSignatureError(
             "webhook signature check failed"
-            if RAZORPAY_WEBHOOK_SECRET
+            if _is_real_config(RAZORPAY_WEBHOOK_SECRET)
             else "webhook secret is not configured"
         )
     try:
