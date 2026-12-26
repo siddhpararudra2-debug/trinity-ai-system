@@ -50,7 +50,10 @@ from src.core.logging_config import get_logger
 from src.engines.cad.engine import ALWAYS_SUPPORTED_FORMATS, DEFAULT_OUTPUTS
 from src.engines.cad.step import kernel_info
 from src.engines.cad.parts import check_parameter_bounds, get_part, list_supported_types
-from src.engines.crosscheck.fix import record_diff
+from src.engines.crosscheck.fix import (
+    FixWorkflowError,
+    apply_fix_workflow,
+)
 from src.engines.crosscheck.record import (
     DesignRecord,
     DesignRecordError,
@@ -780,10 +783,10 @@ async def export_firmware_zip(body: dict[str, Any]) -> StreamingResponse:
     if not source.strip():
         raise RequestValidationError("firmware source is empty; nothing to export")
 
-    from src.engines.firmware import _pio_value
+    from src.engines.firmware import pio_value
 
-    platform_name = _pio_value(body.get("pio_platform") or "espressif32@6.9.0", "pio_platform")
-    board = _pio_value(body.get("pio_board") or "esp32dev", "pio_board")
+    platform_name = pio_value(body.get("pio_platform") or "espressif32@6.9.0", "pio_platform")
+    board = pio_value(body.get("pio_board") or "esp32dev", "pio_board")
     config = body.get("config")
     if not isinstance(config, str) or not config.strip():
         config = (
@@ -1564,26 +1567,26 @@ async def _execute_tool(
 
 def _literature_ingest(body: dict[str, Any]) -> dict[str, Any]:
     """Ingest documents into `RagPipeline`; label embedding vs hash fallback."""
-    return literature_ingest(body, pipeline=_literature_rag)
+    return literature_ingest(body)
 
 
 @router.post("/rag/ingest")
 @router.post("/literature/ingest")
 async def literature_rag_ingest(body: dict[str, Any]) -> dict[str, Any]:
     """Ingest documents into `RagPipeline`; label embedding vs hash fallback."""
-    return _literature_ingest(body)
+    return literature_ingest(body)
 
 
 def _literature_query(body: dict[str, Any]) -> dict[str, Any]:
     """Query `RagPipeline`; responses always state embedding/fallback mode."""
-    return literature_query(body, pipeline=_literature_rag)
+    return literature_query(body)
 
 
 @router.post("/rag/query")
 @router.post("/literature/query")
 async def literature_rag_query(body: dict[str, Any]) -> dict[str, Any]:
     """Query `RagPipeline`; responses always state embedding/fallback mode."""
-    return _literature_query(body)
+    return literature_query(body)
 
 
 @router.post("/intelligence/stream-plan")
@@ -2331,137 +2334,10 @@ def fix_apply(
     - ``restore_snapshot_id``: id of the pre-apply snapshot that restores
       the original record
     """
-    from src.engines.crosscheck.fix import apply_patch
-    from src.engines.crosscheck.snapshots import take_snapshot, list_snapshots
-    from src.engines.crosscheck.report import assemble_report
-    from src.engines.crosscheck.record import DesignRecordError
-
-    # Load the record first so invalid/missing records report 404 directly.
     try:
-        rec = load_record(record_id)
-    except DesignRecordError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-    # Derive current attempt count from existing fix:* snapshots. Do not
-    # silently collapse unexpected storage errors to [] (which would bypass
-    # the 3-attempt limit).
-    try:
-        existing_snapshots = list_snapshots(record_id)
-    except FileNotFoundError:
-        existing_snapshots = []
-    except DesignRecordError as exc:
-        log.exception("fix_apply snapshot history unreadable for %s", record_id)
-        raise HTTPException(
-            status_code=409,
-            detail="Unable to verify fix attempt history safely; inspect server logs.",
-        ) from exc
-
-    attempt_num = 1
-    for snap in existing_snapshots:
-        reason = snap.get("reason", "")
-        if reason and reason.startswith("fix:attempt-"):
-            # Reasons are ``fix:attempt-<n>``; parse the trailing integer,
-            # not ``int("attempt-3")`` which always raises ValueError.
-            try:
-                n = int(reason.rsplit("attempt-", 1)[1])
-                if n >= attempt_num:
-                    attempt_num = n + 1
-            except ValueError:
-                pass
-
-    # Enforce max 3 attempts: attempt 4 is 409
-    if attempt_num > 3:
-        raise HTTPException(
-            status_code=409,
-            detail=f"Maximum of 3 fix attempts reached (attempt {attempt_num} requested)",
-        )
-
-    # Before-state snapshot (for the "before" side of the response)
-    before_snapshot_id = str(
-        take_snapshot(rec, reason=f"fix:attempt-{attempt_num}")
-    )
-
-    # Apply the patch
-    new_record = apply_patch(rec, patch)
-    if new_record is None:
-        # Stale or invalid patch
-        # Restore the before snapshot we just took; surface rollback failures explicitly.
-        try:
-            restore_snapshot(record_id, int(before_snapshot_id))
-        except (DesignRecordError, OSError) as exc:
-            log.exception(
-                "fix_apply rollback restore failed for %s snapshot %s",
-                record_id,
-                before_snapshot_id,
-            )
-            raise HTTPException(
-                status_code=500,
-                detail=(
-                    f"Patch is stale or invalid and snapshot rollback to "
-                    f"{before_snapshot_id} failed; record may be in a degraded state."
-                ),
-            ) from exc
-        raise HTTPException(
-            status_code=400,
-            detail="Patch is stale or invalid against the current record",
-        )
-
-    # Record before-state metrics
-    before_report = assemble_report(rec)  # original, unmodified report
-    before_overall = before_report["overall_status"]
-    before_fail_count = sum(
-        1 for c in before_report["checks"] if c["status"] == "FAIL"
-    )
-    before_warn_count = sum(
-        1 for c in before_report["checks"] if c["status"] == "WARN"
-    )
-
-    # Re-run assemble_report on the *saved* patched record for the after side
-    # First, save the patched record
-    save_record(new_record, snapshot=False)  # write without extra snapshot
-
-    # Now re-run assemble_report on the saved patched record
-    # We need to load it back
-    try:
-        saved_rec = load_record(new_record.record_id)
-    except DesignRecordError:
-        # Fallback: the record we just built
-        saved_rec = new_record
-
-    after_report = assemble_report(saved_rec)
-    after_overall = after_report["overall_status"]
-    after_fail_count = sum(
-        1 for c in after_report["checks"] if c["status"] == "FAIL"
-    )
-    after_warn_count = sum(
-        1 for c in after_report["checks"] if c["status"] == "WARN"
-    )
-
-    # Compute the diff between before and after
-    diff = record_diff(rec, saved_rec)
-
-    # made_worse: True if after FAIL count exceeds before FAIL count
-    made_worse = after_fail_count > before_fail_count
-
-    return {
-        "status": "applied",
-        "before": {
-            "overall_status": before_overall,
-            "fail_count": before_fail_count,
-            "warn_count": before_warn_count,
-        },
-        "after": {
-            "overall_status": after_overall,
-            "fail_count": after_fail_count,
-            "warn_count": after_warn_count,
-        },
-        "diff": diff,
-        "made_worse": made_worse,
-        # Point at the pre-apply snapshot so restoring from the returned id
-        # returns the original record rather than the already-patched state.
-        "restore_snapshot_id": int(before_snapshot_id),
-        "attempt": attempt_num,
-    }
+        return apply_fix_workflow(record_id, patch)
+    except FixWorkflowError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
 
 @router.post("/fix/restore/{record_id}", response_model=dict[str, Any])

@@ -256,13 +256,13 @@ async def _execute_engine(
     POST /api/engines/literature), so it is called directly.
     """
     if engine == "literature":
-        from src.api.routes import _literature_ingest, _literature_query
+        from src.rag.literature import literature_ingest, literature_query
 
         try:
             if operation == "ingest":
-                result = await asyncio.to_thread(_literature_ingest, parameters)
+                result = await asyncio.to_thread(literature_ingest, parameters)
             else:
-                result = await asyncio.to_thread(_literature_query, parameters)
+                result = await asyncio.to_thread(literature_query, parameters)
         except RequestValidationError as exc:
             return {
                 "success": False,
@@ -1106,9 +1106,12 @@ async def _run_record_mode(
             )
         patch_to_apply = proposed[0]
 
-    from src.api import routes as api_routes
+    from src.engines.crosscheck.fix import FixWorkflowError, apply_fix_workflow
 
-    applied = await asyncio.to_thread(api_routes.fix_apply, rid, patch_to_apply)
+    try:
+        applied = await asyncio.to_thread(apply_fix_workflow, rid, patch_to_apply)
+    except FixWorkflowError as exc:
+        raise RequestValidationError(exc.message) from exc
     result = {
         **dict(applied),
         "record_id": rid,

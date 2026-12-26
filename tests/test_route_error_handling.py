@@ -133,11 +133,11 @@ def test_fix_apply_does_not_swallow_snapshot_list_or_rollback_errors(
     monkeypatch.setattr(snap_module, "list_snapshots", lambda _rid: [])
     monkeypatch.setattr(fix_module, "apply_patch", lambda _rec, _patch: None)
     monkeypatch.setattr(
-        routes_module,
+        snap_module,
         "restore_snapshot",
         lambda _rid, _sid: (_ for _ in ()).throw(DesignRecordError("disk readonly")),
     )
-    with caplog.at_level(logging.ERROR, logger="trinity.routes"):
+    with caplog.at_level(logging.ERROR):
         with TestClient(app) as client:
             r_rb = client.post("/api/fix/apply/fix-err-1", json={})
     assert r_rb.status_code == 500

@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from src.agents.loop import _first_json_object
+from src.agents.loop import extract_first_json_object
 from src.core.errors import TrinityError
 from src.engines.registry import registry
 from src.workflows.dag import WorkflowNode, ordered as ordered_nodes
@@ -83,7 +83,7 @@ class PlanError(ValueError):
 
 def parse_plan(reply: str) -> dict[str, Any]:
     """Pull the plan object out of a (possibly wordy) model reply."""
-    block = _first_json_object(reply)
+    block = extract_first_json_object(reply)
     if block is None:
         raise PlanError("plan reply contained no JSON object")
     try:

@@ -112,7 +112,7 @@ def _clean_toolchain_env(project: Path) -> dict[str, str]:
     return env
 
 
-def _pio_value(value: Any, name: str) -> str:
+def pio_value(value: Any, name: str) -> str:
     """Return a safe PlatformIO scalar or raise a clear caller error."""
     if not isinstance(value, str):
         raise FirmwareError(
@@ -132,6 +132,9 @@ def _pio_value(value: Any, name: str) -> str:
             "'.', '_', '@' or '-'; newlines and '=' are rejected; no extra sections"
         )
     return candidate
+
+
+_pio_value = pio_value
 
 #: The fallback MCU pin database. Pin name lists, input-only pins, and
 #: peripheral instance counts are datasheet-level facts sufficient to
@@ -689,10 +692,10 @@ def _run_platformio(
     candidate: dict[str, Any], source_text: str, parameters: dict[str, Any]
 ) -> tuple[int, str]:
     """Run PlatformIO in one temp job dir; cap time + output; scrub env."""
-    platform_name = _pio_value(
+    platform_name = pio_value(
         parameters.get("pio_platform", "espressif32@6.9.0"), "pio_platform"
     )
-    board = _pio_value(parameters.get("pio_board", "esp32dev"), "pio_board")
+    board = pio_value(parameters.get("pio_board", "esp32dev"), "pio_board")
     project = Path(tempfile.mkdtemp(prefix="trinity_fw_pio_"))
     try:
         (project / "src").mkdir()

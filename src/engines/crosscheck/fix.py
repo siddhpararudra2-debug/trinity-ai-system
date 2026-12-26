@@ -796,3 +796,134 @@ def record_diff(before: DesignRecord, after: DesignRecord) -> dict[str, Any]:
 
     _diff(before_dict, after_dict, "")
     return diff
+
+
+# ---------------------------------------------------------------------------
+# Fix-apply domain workflow (shared by HTTP routes and orchestration)
+# ---------------------------------------------------------------------------
+
+
+class FixWorkflowError(Exception):
+    """Domain error raised while validating, applying, or rolling back a fix."""
+
+    def __init__(self, message: str, *, status_code: int = 400) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
+def apply_fix_workflow(record_id: str, patch: dict[str, Any]) -> dict[str, Any]:
+    """Validate attempt budget, snapshot, apply a patch, and report diffs.
+
+    Raises ``FixWorkflowError`` (carrying ``status_code`` 400/404/409/500)
+    when the record is missing, snapshot history is unreadable, max 3
+    attempts are exceeded, the patch is invalid/stale, or rollback fails.
+    """
+    from src.core.logging_config import get_logger
+    from src.engines.crosscheck import snapshots as snapshots_mod
+    from src.engines.crosscheck.record import load_record, save_record
+    from src.engines.crosscheck.report import assemble_report
+
+    fix_log = get_logger("crosscheck.fix")
+
+    try:
+        rec = load_record(record_id)
+    except DesignRecordError as exc:
+        raise FixWorkflowError(str(exc), status_code=404) from exc
+
+    try:
+        existing_snapshots = snapshots_mod.list_snapshots(record_id)
+    except FileNotFoundError:
+        existing_snapshots = []
+    except DesignRecordError as exc:
+        fix_log.exception("fix_apply snapshot history unreadable for %s", record_id)
+        raise FixWorkflowError(
+            "Unable to verify fix attempt history safely; inspect server logs.",
+            status_code=409,
+        ) from exc
+
+    attempt_num = 1
+    for snap in existing_snapshots:
+        reason = snap.get("reason", "")
+        if reason and reason.startswith("fix:attempt-"):
+            try:
+                n = int(reason.rsplit("attempt-", 1)[1])
+                if n >= attempt_num:
+                    attempt_num = n + 1
+            except ValueError:
+                pass
+
+    if attempt_num > 3:
+        raise FixWorkflowError(
+            f"Maximum of 3 fix attempts reached (attempt {attempt_num} requested)",
+            status_code=409,
+        )
+
+    before_snapshot_id = str(
+        snapshots_mod.take_snapshot(rec, reason=f"fix:attempt-{attempt_num}")
+    )
+
+    new_record = apply_patch(rec, patch)
+    if new_record is None:
+        try:
+            snapshots_mod.restore_snapshot(record_id, int(before_snapshot_id))
+        except (DesignRecordError, OSError) as exc:
+            fix_log.exception(
+                "fix_apply rollback restore failed for %s snapshot %s",
+                record_id,
+                before_snapshot_id,
+            )
+            raise FixWorkflowError(
+                f"Patch is stale or invalid and snapshot rollback to "
+                f"{before_snapshot_id} failed; record may be in a degraded state.",
+                status_code=500,
+            ) from exc
+        raise FixWorkflowError(
+            "Patch is stale or invalid against the current record",
+            status_code=400,
+        )
+
+    before_report = assemble_report(rec)
+    before_overall = before_report["overall_status"]
+    before_fail_count = sum(
+        1 for c in before_report["checks"] if c["status"] == FAIL
+    )
+    before_warn_count = sum(
+        1 for c in before_report["checks"] if c["status"] == WARN
+    )
+
+    save_record(new_record, snapshot=False)
+    try:
+        saved_rec = load_record(new_record.record_id)
+    except DesignRecordError:
+        saved_rec = new_record
+
+    after_report = assemble_report(saved_rec)
+    after_overall = after_report["overall_status"]
+    after_fail_count = sum(
+        1 for c in after_report["checks"] if c["status"] == FAIL
+    )
+    after_warn_count = sum(
+        1 for c in after_report["checks"] if c["status"] == WARN
+    )
+
+    diff = record_diff(rec, saved_rec)
+    made_worse = after_fail_count > before_fail_count
+
+    return {
+        "status": "applied",
+        "before": {
+            "overall_status": before_overall,
+            "fail_count": before_fail_count,
+            "warn_count": before_warn_count,
+        },
+        "after": {
+            "overall_status": after_overall,
+            "fail_count": after_fail_count,
+            "warn_count": after_warn_count,
+        },
+        "diff": diff,
+        "made_worse": made_worse,
+        "restore_snapshot_id": int(before_snapshot_id),
+        "attempt": attempt_num,
+    }
