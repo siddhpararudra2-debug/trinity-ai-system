@@ -77,16 +77,13 @@ export const NODE_STATUS_LABELS: Record<string, string> = {
 };
 
 const STATUS_STYLES: Record<string, string> = {
-  completed: "border-emerald-500/60 bg-emerald-500/10 text-emerald-300",
-  failed: "border-rose-500/60 bg-rose-500/10 text-rose-300",
-  queued: "border-zinc-500/60 bg-zinc-500/10 text-zinc-400",
+  completed: "dag-status-completed",
+  failed: "dag-status-failed",
+  queued: "dag-status-queued",
 };
 
 export function statusStyle(status: string): string {
-  return (
-    STATUS_STYLES[status] ??
-    "border-zinc-600 bg-zinc-900/60 text-zinc-200"
-  );
+  return STATUS_STYLES[status] ?? "dag-status-pending";
 }
 
 /** Concise engine label for a chip. */
@@ -168,11 +165,11 @@ export function toArtifactList(artifacts: unknown[]): {
  * Pure function so it renders without any state.
  */
 export function edgeClass(from: WorkflowNodeOutcome | undefined, to: WorkflowNodeOutcome | undefined): string {
-  if (!from || !to) return "stroke-zinc-600";
-  if (from.status === "failed" && to.status === "queued") return "stroke-zinc-700 stroke-dasharray-4";
-  if (from.status === "completed" && to.status === "completed") return "stroke-emerald-500";
-  if (from.status === "failed" || to.status === "failed") return "stroke-rose-500";
-  return "stroke-zinc-600";
+  if (!from || !to) return "dag-edge dag-edge--neutral";
+  if (from.status === "failed" && to.status === "queued") return "dag-edge dag-edge--blocked";
+  if (from.status === "completed" && to.status === "completed") return "dag-edge dag-edge--ok";
+  if (from.status === "failed" || to.status === "failed") return "dag-edge dag-edge--fail";
+  return "dag-edge dag-edge--neutral";
 }
 
 async function runWorkflow(
@@ -385,16 +382,16 @@ export default function DagRunPanel({
   const outcomeById = new Map(outcomes.map((o) => [o.id, o]));
 
   return (
-    <section className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-4" data-testid="dag-panel">
-      <header className="mb-3 flex items-center justify-between">
-        <h3 className="text-sm font-semibold tracking-wide text-zinc-200">
+    <section className="dag-panel" data-testid="dag-panel">
+      <header className="dag-header">
+        <h3 className="dag-title">
           DAG EXECUTION PIPELINE
         </h3>
-        <div className="flex items-center gap-2">
+        <div className="dag-actions">
           {onNodesChange && (
             <button
               type="button"
-              className="rounded border border-zinc-700 px-2 py-1 text-xs text-zinc-300 hover:border-zinc-500"
+              className="dag-add-btn"
               onClick={() =>
                 onNodesChange([
                   ...nodes,
@@ -416,23 +413,23 @@ export default function DagRunPanel({
             disabled={busy || nodes.length === 0}
             onClick={run}
             data-testid="execute-pipeline"
-            className="rounded border border-sky-500/70 bg-sky-500/10 px-3 py-1 text-xs font-semibold text-sky-300 hover:bg-sky-500/20 disabled:opacity-40"
+            className="dag-run-btn"
           >
             {busy ? "RUNNING…" : "EXECUTE PIPELINE"}
           </button>
         </div>
       </header>
 
-      {error && <p className="mb-2 text-xs text-rose-400" data-testid="dag-error">{error}</p>}
-      {nodes.length === 0 && <p className="text-xs text-zinc-500">No nodes yet.</p>}
+      {error && <p className="dag-error" data-testid="dag-error">{error}</p>}
+      {nodes.length === 0 && <p className="dag-empty">No nodes yet.</p>}
 
       {onNodesChange && (
-        <div className="mb-3 space-y-2" aria-label="Plan this pipeline">
-          <div className="flex gap-2">
+        <div className="dag-planner" aria-label="Plan this pipeline">
+          <div className="dag-planner-row">
             <input
               type="text"
               data-testid="plan-input"
-              className="dag-plan-input flex-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-sky-600 focus:outline-none"
+              className="dag-plan-input"
               value={planText}
               placeholder="Describe a pipeline — e.g. evaluate 2+3, then solve x + that = 10"
               aria-label="Natural language pipeline request"
@@ -445,7 +442,7 @@ export default function DagRunPanel({
             <button
               type="button"
               data-testid="plan-button"
-              className="dag-plan-btn rounded border border-emerald-500/60 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-40"
+              className="dag-plan-btn"
               disabled={planning || busy || !planText.trim()}
               onClick={plan}
             >
@@ -453,15 +450,15 @@ export default function DagRunPanel({
             </button>
           </div>
           {planNote && (
-            <p className="dag-plan-status text-[11px] text-zinc-400" data-testid="plan-note">
-              <span className="font-semibold text-zinc-200">{planNote.label}</span>
+            <p className="dag-plan-status" data-testid="plan-note">
+              <span className="dag-plan-label">{planNote.label}</span>
               {planNote.summary ? ` — ${planNote.summary}` : ""}
             </p>
           )}
           {planStream !== null && (
             <pre
               ref={streamRef}
-              className="dag-plan-stream max-h-24 overflow-y-auto rounded border border-zinc-800 bg-black/50 p-2 font-mono text-[10px] leading-snug text-zinc-400 whitespace-pre-wrap"
+              className="dag-plan-stream"
             >
               {planStream}
             </pre>
@@ -469,41 +466,41 @@ export default function DagRunPanel({
         </div>
       )}
 
-      <ol className="space-y-2">
+      <ol className="dag-list">
         {nodes.map((node, index) => {
           const outcome = outcomeById.get(node.id);
           const status = outcome?.status ?? "pending";
           return (
-            <li key={node.id} className="flex flex-col gap-1" data-testid={`dag-node-${node.id}`}>
+            <li key={node.id} className="dag-item" data-testid={`dag-node-${node.id}`}>
               <div
-                className={`flex items-center justify-between rounded-lg border px-3 py-2 text-xs ${statusStyle(
+                className={`dag-node-card ${statusStyle(
                   outcome ? status : "pending",
                 )}`}
               >
-                <div>
-                  <span className="font-mono font-semibold">{node.id}</span>
-                  <span className="mx-2 text-zinc-500">→</span>
+                <div className="dag-node-info">
+                  <span className="dag-node-id">{node.id}</span>
+                  <span className="dag-node-arrow">→</span>
                   <span>{nodeTitle(node)}</span>
                   {node.dependencies && node.dependencies.length > 0 && (
-                    <span className="ml-2 text-zinc-500">
+                    <span className="dag-node-deps">
                       depends: {node.dependencies.join(", ")}
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="dag-node-meta">
                   {outcome?.job_id && (
-                    <span className="font-mono text-[10px] text-zinc-500">
+                    <span className="dag-node-job">
                       {outcome.job_id.slice(0, 8)}
                     </span>
                   )}
-                  <span className="font-semibold tracking-wider">
+                  <span className="dag-node-status">
                     {outcome ? (NODE_STATUS_LABELS[status] ?? status.toUpperCase()) : "PENDING"}
                   </span>
                   {onNodesChange && editing !== node.id && (
                     <>
                       <button
                         type="button"
-                        className="dag-edit-btn rounded border border-zinc-700 px-2 py-0.5 text-[10px] text-zinc-300 hover:border-zinc-500 disabled:opacity-40"
+                        className="dag-edit-btn"
                         disabled={busy}
                         onClick={() => openEdit(node)}
                       >
@@ -511,7 +508,7 @@ export default function DagRunPanel({
                       </button>
                       <button
                         type="button"
-                        className="dag-remove-btn rounded border border-zinc-700 px-2 py-0.5 text-[10px] text-zinc-300 hover:border-rose-500 hover:text-rose-300 disabled:opacity-40"
+                        className="dag-remove-btn"
                         disabled={busy}
                         onClick={() => removeNode(node.id)}
                         aria-label={`Remove node ${node.id}`}
@@ -523,18 +520,18 @@ export default function DagRunPanel({
                 </div>
               </div>
               {outcome?.errors && outcome.errors.length > 0 && (
-                <p className="pl-3 text-[11px] text-rose-400">
+                <p className="dag-node-error">
                   {outcome.errors[0].message}
                 </p>
               )}
               {outcome && toArtifactList(outcome.artifacts).length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pl-3">
+                <div className="dag-artifact-list">
                   {toArtifactList(outcome.artifacts).map((a) => (
                     <a
                       key={a.artifact_id}
                       href={getArtifactUrl(a.artifact_id)}
                       title={a.path}
-                      className="dag-artifact rounded border border-sky-500/60 bg-sky-500/10 px-2 py-0.5 text-[10px] text-sky-300 hover:bg-sky-500/20"
+                      className="dag-artifact"
                     >
                       {a.type}
                     </a>
@@ -560,14 +557,14 @@ export default function DagRunPanel({
                   }}
                 />
               )}
-              {index < nodes.length - 1 && <span aria-hidden className="pl-4 text-zinc-700">↓</span>}
+              {index < nodes.length - 1 && <span aria-hidden className="dag-edge-arrow">↓</span>}
             </li>
           );
         })}
       </ol>
 
       {removeNote && (
-        <p className="dag-remove-error mt-2 text-[11px] text-rose-400">{removeNote}</p>
+        <p className="dag-remove-error">{removeNote}</p>
       )}
     </section>
   );
@@ -609,17 +606,17 @@ function NodeEditor({
     engineRoster?.find((e) => e.name === draft.engine)?.capabilities ?? [];
 
   return (
-    <div className="dag-editor mt-1 rounded-lg border border-zinc-700 bg-zinc-900/70 p-3 text-xs">
-      <div className="flex gap-3">
-        <label className="flex flex-col gap-1">
-          <span className="text-[10px] font-semibold tracking-wider text-zinc-400">
+    <div className="dag-editor">
+      <div className="dag-editor-row">
+        <label className="dag-field">
+          <span className="dag-field-label">
             ENGINE
           </span>
           {engineRoster ? (
             <select
               value={draft.engine}
               onChange={(e) => onDraft({ ...draft, engine: e.target.value })}
-              className="dag-engine-select min-w-[140px] rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-zinc-200"
+              className="dag-engine-select"
             >
               {!engineRoster.some((e) => e.name === draft.engine) && draft.engine && (
                 <option value={draft.engine}>{draft.engine}</option>
@@ -635,10 +632,10 @@ function NodeEditor({
               <input
                 value={draft.engine}
                 onChange={(e) => onDraft({ ...draft, engine: e.target.value })}
-                className="dag-engine-input rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-zinc-200"
+                className="dag-engine-input"
               />
               {!engineRoster && (
-                <span className="text-[10px] text-zinc-500">
+                <span className="dag-hint">
                   {engines === undefined
                     ? "loading engine roster…"
                     : "engine roster unavailable — type the engine name"}
@@ -647,15 +644,15 @@ function NodeEditor({
             </>
           )}
         </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-[10px] font-semibold tracking-wider text-zinc-400">
+        <label className="dag-field">
+          <span className="dag-field-label">
             OPERATION
           </span>
           {engineRoster ? (
             <select
               value={draft.operation}
               onChange={(e) => onDraft({ ...draft, operation: e.target.value })}
-              className="dag-operation-select min-w-[140px] rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-zinc-200"
+              className="dag-operation-select"
             >
               {!opsForEngine.includes(draft.operation) && draft.operation && (
                 <option value={draft.operation}>{draft.operation}</option>
@@ -670,17 +667,17 @@ function NodeEditor({
             <input
               value={draft.operation}
               onChange={(e) => onDraft({ ...draft, operation: e.target.value })}
-              className="dag-operation-input rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-zinc-200"
+              className="dag-operation-input"
             />
           )}
         </label>
-        <div className="flex flex-col gap-1">
-          <span className="text-[10px] font-semibold tracking-wider text-zinc-400">
+        <div className="dag-field">
+          <span className="dag-field-label">
             DEPENDENCIES
           </span>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="dag-chip-list">
             {others.length === 0 ? (
-              <span className="text-[10px] text-zinc-500">no other nodes</span>
+              <span className="dag-hint">no other nodes</span>
             ) : (
               others.map((o) => {
                 const on = draft.deps.includes(o.id);
@@ -688,11 +685,7 @@ function NodeEditor({
                   <button
                     type="button"
                     key={o.id}
-                    className={`dag-dep-chip rounded border px-2 py-0.5 font-mono text-[10px] ${
-                      on
-                        ? "border-sky-500 bg-sky-500/20 text-sky-200"
-                        : "border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-500"
-                    }`}
+                    className={`dag-dep-chip ${on ? "is-active" : ""}`}
                     onClick={() => onToggleDep(o.id)}
                   >
                     {on ? "☑" : "☐"} {o.id}
@@ -704,8 +697,8 @@ function NodeEditor({
         </div>
       </div>
 
-      <label className="mt-3 flex flex-col gap-1">
-        <span className="text-[10px] font-semibold tracking-wider text-zinc-400">
+      <label className="dag-field dag-field-block">
+        <span className="dag-field-label">
           PARAMETERS (JSON)
         </span>
         <textarea
@@ -714,35 +707,35 @@ function NodeEditor({
           onChange={(e) => onDraft({ ...draft, paramsText: e.target.value })}
           rows={4}
           spellCheck={false}
-          className="dag-params-input rounded border border-zinc-700 bg-zinc-900 px-2 py-1 font-mono text-[11px] text-zinc-200 focus:border-sky-600 focus:outline-none"
+          className="dag-params-input"
         />
         {paramsParse && !paramsParse.ok && (
-          <span className="dag-params-error text-[10px] text-rose-400">
+          <span className="dag-params-error">
             {paramsParse.error}
           </span>
         )}
       </label>
 
-      <div className="dag-thread-section mt-2">
-        <span className="text-[10px] font-semibold tracking-wider text-zinc-400">
+      <div className="dag-thread-section">
+        <span className="dag-field-label">
           THREAD VALUES FORWARD — inserted at the caret
         </span>
         {others.length === 0 ? (
-          <p className="dag-thread-none mt-1 text-[10px] text-zinc-500">
+          <p className="dag-thread-none">
             no other nodes to thread from
           </p>
         ) : (
-          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+          <div className="dag-thread-groups">
             {others.map((o) => {
               const paths =
                 o.outcome?.status === "completed"
                   ? collectResultPaths(o.outcome.result).slice(0, 4)
                   : [];
               return (
-                <div key={o.id} className="flex flex-wrap items-center gap-1.5">
+                <div key={o.id} className="dag-thread-group">
                   <button
                     type="button"
-                    className="dag-thread-btn rounded border border-zinc-700 px-2 py-0.5 font-mono text-[10px] text-zinc-300 hover:border-zinc-500"
+                    className="dag-thread-btn"
                     onClick={() => onInsertRef(`{node:${o.id}}.result.`)}
                     title={`insert {node:${o.id}}.result. at the caret`}
                   >
@@ -752,7 +745,7 @@ function NodeEditor({
                     <button
                       type="button"
                       key={p}
-                      className="dag-thread-path rounded border border-sky-500/50 bg-sky-500/10 px-2 py-0.5 font-mono text-[10px] text-sky-300 hover:bg-sky-500/20"
+                      className="dag-thread-path"
                       title={`observed last run: ${o.id}.result.${p}`}
                       onClick={() => onInsertRef(`{node:${o.id}}.result.${p}`)}
                     >
@@ -766,17 +759,17 @@ function NodeEditor({
         )}
       </div>
 
-      <div className="mt-3 flex justify-end gap-2">
+      <div className="dag-editor-actions">
         <button
           type="button"
-          className="dag-cancel-btn rounded border border-zinc-700 px-3 py-1 text-zinc-300 hover:border-zinc-500"
+          className="dag-cancel-btn"
           onClick={onCancel}
         >
           CANCEL
         </button>
         <button
           type="button"
-          className="dag-save-btn rounded border border-emerald-500/60 bg-emerald-500/10 px-3 py-1 font-semibold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-40"
+          className="dag-save-btn"
           disabled={
             !paramsParse?.ok || !draft.engine.trim() || !draft.operation.trim()
           }

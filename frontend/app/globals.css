@@ -1034,3 +1034,540 @@ select.ws-input { appearance: none; cursor: pointer; }
 .run-panel-docs li strong { font-family: var(--font-mono-plex), monospace; font-size: 0.64rem; letter-spacing: 0.04em; text-transform: uppercase; }
 .run-panel-errors li { color: var(--danger); }
 @media (max-width: 700px) { .run-panel-section { padding: 40px 0; } }
+
+/* =============================================================
+   DAG EXECUTION PIPELINE & AGENT WORKBENCH PANELS
+   ============================================================= */
+.dag-panel,
+.agent-panel {
+  padding: 20px;
+  border: 1px solid var(--trinity-border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--trinity-black);
+}
+
+.dag-header,
+.agent-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.dag-title,
+.agent-title {
+  margin: 0;
+  font-family: var(--font-mono-plex), monospace;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--trinity-black);
+}
+
+.dag-actions,
+.agent-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.agent-controls {
+  align-items: stretch;
+  flex-wrap: nowrap;
+  margin-bottom: 10px;
+}
+
+.agent-role-select,
+.dag-plan-input,
+.dag-engine-select,
+.dag-engine-input,
+.dag-operation-select,
+.dag-operation-input,
+.agent-prompt-input,
+.dag-params-input {
+  border: 1px solid var(--trinity-border);
+  border-radius: var(--radius-sm);
+  background: var(--trinity-white);
+  color: var(--trinity-black);
+  font-family: var(--font-mono-plex), monospace;
+  font-size: 0.74rem;
+  padding: 7px 10px;
+  transition: border-color 0.18s ease;
+}
+
+.agent-role-select:focus,
+.dag-plan-input:focus,
+.dag-engine-select:focus,
+.dag-engine-input:focus,
+.dag-operation-select:focus,
+.dag-operation-input:focus,
+.agent-prompt-input:focus,
+.dag-params-input:focus {
+  outline: none;
+  border-color: var(--trinity-blue);
+}
+
+.agent-role-select:disabled,
+.dag-plan-input:disabled,
+.agent-prompt-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.agent-prompt-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 64px;
+  resize: vertical;
+}
+
+.agent-prompt-input::placeholder,
+.dag-plan-input::placeholder {
+  color: var(--trinity-gray);
+  opacity: 0.75;
+}
+
+.dag-plan-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.dag-engine-select,
+.dag-operation-select {
+  min-width: 140px;
+}
+
+.dag-params-input {
+  width: 100%;
+  resize: vertical;
+  font-size: 0.7rem;
+}
+
+.agent-run-btn,
+.dag-run-btn,
+.dag-plan-btn,
+.dag-save-btn {
+  padding: 7px 13px;
+  border: 1px solid var(--trinity-black);
+  border-radius: var(--radius-sm);
+  background: var(--trinity-black);
+  color: var(--trinity-white);
+  font-family: var(--font-mono-plex), monospace;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  transition: opacity 0.18s ease, border-color 0.18s ease;
+}
+
+.agent-run-btn:hover:not(:disabled),
+.dag-run-btn:hover:not(:disabled),
+.dag-plan-btn:hover:not(:disabled),
+.dag-save-btn:hover:not(:disabled) {
+  opacity: 0.86;
+}
+
+.dag-add-btn,
+.dag-edit-btn,
+.dag-remove-btn,
+.dag-cancel-btn,
+.dag-dep-chip,
+.dag-thread-btn {
+  padding: 6px 10px;
+  border: 1px solid var(--trinity-border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--trinity-black);
+  font-family: var(--font-mono-plex), monospace;
+  font-size: 0.68rem;
+  transition: border-color 0.18s ease, color 0.18s ease, background 0.18s ease;
+}
+
+.dag-edit-btn,
+.dag-remove-btn,
+.dag-dep-chip,
+.dag-thread-btn {
+  padding: 3px 8px;
+  font-size: 0.64rem;
+}
+
+.dag-add-btn:hover:not(:disabled),
+.dag-edit-btn:hover:not(:disabled),
+.dag-cancel-btn:hover:not(:disabled),
+.dag-dep-chip:hover:not(:disabled),
+.dag-thread-btn:hover:not(:disabled) {
+  border-color: var(--trinity-black);
+}
+
+.dag-remove-btn:hover:not(:disabled) {
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
+.dag-dep-chip.is-active {
+  border-color: var(--trinity-black);
+  background: var(--trinity-black);
+  color: var(--trinity-white);
+}
+
+.agent-run-btn:disabled,
+.dag-run-btn:disabled,
+.dag-plan-btn:disabled,
+.dag-save-btn:disabled,
+.dag-edit-btn:disabled,
+.dag-remove-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.agent-status {
+  margin: 0 0 8px;
+  font-family: var(--font-mono-plex), monospace;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--trinity-gray);
+}
+
+.agent-error,
+.dag-error,
+.dag-remove-error,
+.dag-node-error,
+.dag-params-error {
+  margin: 0 0 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-sm);
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-family: var(--font-mono-plex), monospace;
+  font-size: 0.7rem;
+}
+
+.dag-node-error,
+.dag-params-error {
+  margin: 4px 0 0;
+  padding: 4px 8px;
+}
+
+.dag-remove-error {
+  margin: 10px 0 0;
+}
+
+.agent-refusal {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--sand-border);
+  border-radius: var(--radius-sm);
+  background: var(--sand-bg);
+  color: var(--trinity-black);
+  font-family: var(--font-mono-plex), monospace;
+  font-size: 0.7rem;
+}
+
+.agent-refusal-message {
+  display: block;
+  margin-top: 4px;
+  color: var(--trinity-gray);
+}
+
+.agent-summary {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--pass-border);
+  border-radius: var(--radius-sm);
+  background: var(--pass-bg);
+  color: var(--trinity-black);
+  font-size: 0.76rem;
+}
+
+.agent-stream {
+  max-height: 320px;
+  overflow-y: auto;
+  display: grid;
+  gap: 6px;
+}
+
+.agent-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--trinity-border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--trinity-paper);
+  font-family: var(--font-mono-plex), monospace;
+  font-size: 0.7rem;
+}
+
+.agent-step-index {
+  color: var(--trinity-gray);
+}
+
+.agent-step-action {
+  color: var(--trinity-black);
+}
+
+.agent-step-ok {
+  padding: 2px 6px;
+  border: 1px solid var(--pass-border);
+  border-radius: var(--radius-sm);
+  background: var(--pass-bg);
+  color: var(--green);
+  font-size: 0.62rem;
+  font-weight: 600;
+}
+
+.agent-step-fail {
+  padding: 2px 6px;
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-sm);
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: 0.62rem;
+  font-weight: 600;
+}
+
+.agent-step-note {
+  color: var(--amber);
+}
+
+.agent-artifact,
+.dag-artifact,
+.dag-thread-path {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid var(--pass-border);
+  border-radius: var(--radius-sm);
+  background: var(--pass-bg);
+  color: var(--trinity-black);
+  font-family: var(--font-mono-plex), monospace;
+  font-size: 0.64rem;
+  text-decoration: none;
+  transition: border-color 0.18s ease;
+}
+
+.agent-artifact:hover,
+.dag-artifact:hover,
+.dag-thread-path:hover {
+  border-color: var(--trinity-black);
+}
+
+.dag-empty {
+  margin: 0 0 10px;
+  color: var(--trinity-gray);
+  font-size: 0.8rem;
+}
+
+.dag-planner {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.dag-planner-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dag-plan-status {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--trinity-gray);
+}
+
+.dag-plan-label {
+  font-weight: 600;
+  color: var(--trinity-black);
+}
+
+.dag-plan-stream {
+  max-height: 112px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--trinity-border);
+  border-radius: var(--radius-sm);
+  background: var(--trinity-paper);
+  color: var(--trinity-gray);
+  font-family: var(--font-mono-plex), monospace;
+  font-size: 0.66rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.dag-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.dag-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dag-node-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--trinity-border);
+  border-radius: var(--radius-sm);
+  background: var(--trinity-paper);
+  color: var(--trinity-black);
+  font-size: 0.78rem;
+}
+
+.dag-node-card.dag-status-completed {
+  border-color: var(--pass-border);
+  background: var(--pass-bg);
+  color: var(--green);
+}
+
+.dag-node-card.dag-status-failed {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.dag-node-card.dag-status-queued {
+  border-color: var(--sand-border);
+  background: var(--sand-bg);
+  color: var(--trinity-gray);
+}
+
+.dag-node-info,
+.dag-node-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dag-node-id {
+  font-family: var(--font-mono-plex), monospace;
+  font-weight: 600;
+}
+
+.dag-node-arrow,
+.dag-node-deps,
+.dag-node-job {
+  color: var(--trinity-gray);
+  font-family: var(--font-mono-plex), monospace;
+  font-size: 0.68rem;
+}
+
+.dag-node-status {
+  font-family: var(--font-mono-plex), monospace;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.dag-artifact-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 12px;
+}
+
+.dag-edge-arrow {
+  padding-left: 16px;
+  color: var(--trinity-gray);
+  font-family: var(--font-mono-plex), monospace;
+  font-size: 0.75rem;
+}
+
+.dag-edge--neutral { stroke: var(--trinity-border); }
+.dag-edge--blocked { stroke: var(--trinity-gray); stroke-dasharray: 4; }
+.dag-edge--ok { stroke: var(--green); }
+.dag-edge--fail { stroke: var(--danger); }
+
+.dag-editor {
+  margin-top: 4px;
+  padding: 12px;
+  border: 1px solid var(--trinity-border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  font-size: 0.76rem;
+}
+
+.dag-editor-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.dag-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dag-field-block {
+  margin-top: 12px;
+}
+
+.dag-field-label {
+  font-family: var(--font-mono-plex), monospace;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--trinity-gray);
+}
+
+.dag-hint {
+  color: var(--trinity-gray);
+  font-family: var(--font-mono-plex), monospace;
+  font-size: 0.64rem;
+}
+
+.dag-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dag-thread-section {
+  margin-top: 10px;
+}
+
+.dag-thread-none {
+  margin: 4px 0 0;
+  color: var(--trinity-gray);
+  font-family: var(--font-mono-plex), monospace;
+  font-size: 0.64rem;
+}
+
+.dag-thread-groups,
+.dag-thread-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dag-thread-groups {
+  margin-top: 6px;
+}
+
+.dag-editor-actions {
+  margin-top: 12px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
