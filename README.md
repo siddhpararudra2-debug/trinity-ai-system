@@ -50,10 +50,13 @@ Production serving (details in `GO_LIVE.md` -> Hosting):
 ## Running tests
 
 ```powershell
-pytest tests/             # 1095 passed, 26 skipped in this environment (see note)
-python tools/eval/run.py  # 25 PASS / 0 FAIL / 13 SKIP of 38 (with the STEP kernel)
-pytest tests/test_native_gerber.py -q  # real native Gerber export + pcb-tools + renders
+pytest tests/                           # full suite (isolated in tmp_path, randomized via pytest-randomly)
+python scripts/check_test_isolation.py  # full randomized run + per-file isolation + zero writes to data/
+python tools/eval/run.py                # 25 PASS / 0 FAIL / 13 SKIP of 38 (with the STEP kernel)
+pytest tests/test_native_gerber.py -q   # real native Gerber export + pcb-tools + renders
 ```
+
+- **Shared test fixtures (`tests/conftest.py`)**: autouse isolation redirects `settings.storage_root` and `settings.db_path` to a per-test `tmp_storage` directory so no test writes to `data/`. Tests can request `tmp_storage` (`Path`), `isolated_env` (clears ambient provider/auth/native env overrides), `reset_registry` (restores `src.engines.registry.registry`), and `test_client` (lifespan-backed FastAPI `TestClient` supporting both sync and async routes). Run `python scripts/check_test_isolation.py --all-files` to verify every `test_*.py` file in isolation.
 
 - The skips are environmental, not failures: some need live LLM API keys, some need `Trinity.exe` via `TRINITY_NATIVE_EXEC`, and some need optional extras (`[cad]` STEP kernel, `[vision]`/pypdf). In a full-extras + native environment the baseline recorded in docs is 823 passed / 24 skipped; without extras 805 passed / 42 skipped.
 - Gerber fixtures: `pytest tests/test_native_gerber.py -q` exports the three boards in `tests/gerber-fixtures/src/` through the real `Trinity.exe --exec`, validates every `.gtl/.gbl/.gts/.gbs/.gto/.gko/.drl` with `pcb-tools`, and re-renders the review sheets with tracespace. It skips only when `Trinity.exe` is absent. The tools live in `tools/gerber/` (`python -m venv tools/gerber/.venv` + `pip install pcb-tools`, then `npm install --prefix tools/gerber`); committed outputs, renders, and visual findings are under `tests/gerber-fixtures/`.
