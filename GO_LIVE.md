@@ -99,9 +99,13 @@ the items still open before a real production launch.
 
 ## Razorpay KYC
 - Test-mode keys only: `RAZORPAY_KEY_ID=rzp_test_dummy`,
-  `RAZORPAY_KEY_SECRET=rzp_test_secret_dummy`. Plans Trial(₹0, 1 job) /
-  Monthly(₹299, 5 jobs) / Annual(₹3299, 10 jobs) with 18% GST split as
-  CGST+SGST or IGST. No real payments processed. KYC + live keys needed.
+  `RAZORPAY_KEY_SECRET=rzp_test_secret_dummy`,
+  `RAZORPAY_WEBHOOK_SECRET=whsec_dummy`. Plans configured from env/config:
+  Trial (₹0, 30 days) / Pro monthly (₹499, 30 days) / Pro annual
+  (₹4999, 365 days), with 18% GST split into 9% CGST + 9% SGST
+  (no fixed job quotas — per-day limits are configured separately via
+  `TRINITY_LIMIT_*` in `src/api/limits.py`, defaulting to `0` = unlimited
+  in `.env.dummy`). No real payments processed. KYC + live keys needed.
 
 ## Domain/email
 - All email addresses and domain names come from `.env.dummy`
