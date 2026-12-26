@@ -144,3 +144,92 @@ def test_firmware_prompt_gets_single_engine_template() -> None:
     assert step["engine"] == "firmware"
     assert step["operation"] == "create"
     assert step["parameters"]["name"] == "rover_controller"
+
+
+def test_all_templates_satisfy_reference_dependency_invariant() -> None:
+    from src.intelligence.router import route_mixed_prompt
+    from src.intelligence.workflow_planner import validate_plan_dependencies
+
+    prompts = [
+        route_prompt("Create a 50 mm quadcopter frame"),
+        route_prompt("Make a pcb 50 x 40 mm with an esp32 and a regulator"),
+        route_prompt("Solve x**2 - 4 = 0"),
+        route_prompt("Search the documents for thermal runaway"),
+        route_mixed_prompt(
+            "Solve x**2 - 4 = 0, create a 50 mm quadcopter frame, "
+            "make a pcb 50 x 40 mm with an esp32 and a regulator, "
+            "create firmware for an esp32 named rover_controller"
+        ),
+        {
+            "engine": "pcb",
+            "text": "make a pcb 50 x 40 mm with an esp32 and write the firmware",
+            "params": {
+                "operation": "generate",
+                "parameters": {
+                    "components": [{"part": "esp32"}],
+                    "firmware": {"project_id": "rover"},
+                },
+            },
+        },
+    ]
+    for routed in prompts:
+        plan = plan_workflow(routed)
+        validate_plan_dependencies(plan["steps"])
+
+
+def test_mixed_template_derives_dependencies_from_threaded_references() -> None:
+    from src.intelligence.workflow_planner import (
+        WorkflowPlanError,
+        validate_plan_dependencies,
+    )
+
+    routed = {
+        "engine": "mixed",
+        "params": {"operation": "mixed", "parameters": {}},
+        "pieces": [
+            {
+                "id": "piece_1",
+                "text": "Evaluate 2+3",
+                "engine": "math",
+                "params": {"operation": "evaluate", "parameters": {"expression": "2+3"}},
+            },
+            {
+                "id": "piece_2",
+                "text": "Solve using upstream result",
+                "engine": "math",
+                "params": {
+                    "operation": "solve",
+                    "parameters": {
+                        "nested": [{"expr": "{node:math_evaluate}.result.result"}],
+                    },
+                },
+            },
+        ],
+        "unrouted": [],
+    }
+    plan = plan_workflow(routed)
+    steps = plan["steps"]
+    assert steps[1]["depends_on"] == ["math_evaluate"]
+    validate_plan_dependencies(steps)
+
+    # Unknown forward/missing reference fails loudly instead of silently scheduling.
+    routed_broken = {
+        "engine": "mixed",
+        "params": {"operation": "mixed", "parameters": {}},
+        "pieces": [
+            {
+                "id": "piece_1",
+                "text": "Solve using missing node",
+                "engine": "math",
+                "params": {
+                    "operation": "solve",
+                    "parameters": {"expression": "{node:missing_step}.result.result"},
+                },
+            },
+        ],
+        "unrouted": [],
+    }
+    import pytest
+
+    with pytest.raises(WorkflowPlanError, match="missing_step"):
+        plan_workflow(routed_broken)
