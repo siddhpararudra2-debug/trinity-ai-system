@@ -350,3 +350,38 @@ def test_non_positive_size_error_matches_original_contract():
         "overall_size": 0.0,
         "supported_example": GOLDEN_SENTENCE,
     }
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "Make a pcb with a 2.4 GHz esp32 and a regulator",
+        "Design a pcb with 3.3 V regulator, 16 MHz crystal, and an esp32",
+        "Make a printed circuit board with LM2596 5V 3A regulator, 100 mA led, and 10 ohm resistor",
+        "Create a pcb with a 2 x 5 pin header, 4.7k Ω resistor, and an esp32",
+    ],
+)
+def test_pcb_router_ignores_non_length_numbers_and_electrical_units(prompt: str):
+    parsed = parse_requirement(prompt)
+    assert parsed["domain"] == "pcb"
+    assert "width_mm" not in parsed["parameters"]
+    assert "height_mm" not in parsed["parameters"]
+
+
+@pytest.mark.parametrize(
+    ("prompt", "expected_w", "expected_h"),
+    [
+        ("Make a pcb 50 x 40 mm with an esp32 and a regulator", 50.0, 40.0),
+        ("Make a pcb 50 x 40 with 2.4 GHz esp32 and 3.3 V regulator", 50.0, 40.0),
+        ("Make a pcb 5 x 4 cm with an esp32", 50.0, 40.0),
+        ("Make a pcb 2 x 1 inches with 3.3 V regulator", 50.8, 25.4),
+        ("Make a pcb 60 mm wide and 45 mm with a 2.4 GHz esp32", 60.0, 45.0),
+    ],
+)
+def test_pcb_router_extracts_valid_dimensions_only(
+    prompt: str, expected_w: float, expected_h: float
+):
+    parsed = parse_requirement(prompt)
+    assert parsed["domain"] == "pcb"
+    assert parsed["parameters"]["width_mm"] == pytest.approx(expected_w)
+    assert parsed["parameters"]["height_mm"] == pytest.approx(expected_h)
