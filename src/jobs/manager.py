@@ -585,10 +585,14 @@ def _return_worker(worker: _EngineProcessWorker) -> None:
     worker.shutdown()
 
 
-def _should_run_in_worker_process(engine: Any) -> bool:
+def _should_run_in_worker_process(
+    engine: Any, *, isolate_processes: bool = False
+) -> bool:
     explicit = getattr(engine, "process_isolated", None)
     if explicit is not None:
         return bool(explicit)
+    if not isolate_processes:
+        return False
     cls = type(engine)
     mod = getattr(cls, "__module__", "")
     if not mod.startswith("src.engines."):
@@ -628,9 +632,13 @@ def _run_engine_with_timeout(
     parameters: dict[str, Any],
     timeout_seconds: int | float,
     user_id: str | None = None,
+    *,
+    isolate_processes: bool = False,
 ) -> EngineResult:
     if SAFE_EXECUTION_ENABLED and timeout_seconds and timeout_seconds > 0:
-        if _should_run_in_worker_process(engine):
+        if _should_run_in_worker_process(
+            engine, isolate_processes=isolate_processes
+        ):
             worker = _checkout_worker()
             healthy = False
             try:
@@ -655,6 +663,7 @@ def _run_engine_with_timeout(
 
 
 class JobManager:
+    _isolate_processes: bool = False
     def _insert_job(
         self, job_id: str, engine: str, operation: str, request: dict[str, Any]
     ) -> None:
@@ -723,6 +732,43 @@ class JobManager:
             )
             raise
 
+        return self._execute_tracked_job(
+            job_id, engine, engine_name, operation, parameters, user_id
+        )
+
+    def run_instance_sync(
+        self, engine: BaseEngine, operation: str, parameters: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Execute an explicit BaseEngine instance as a tracked job.
+
+        Used when an engine operation (such as Python-only PDF/CAD/PCB
+        attachment parsing) is explicitly dispatched as a fallback when the
+        active registry bridge does not advertise that capability.
+        """
+        job_id = str(uuid.uuid4())
+        user_id = parameters.get("user_id")
+        self._insert_job(job_id, engine.name, operation, parameters)
+        self._update_job(job_id, status="running", progress=0.1)
+        log.info(
+            "job started",
+            extra={
+                "ctx": {"job_id": job_id, "engine": engine.name, "operation": operation}
+            },
+        )
+        return self._execute_tracked_job(
+            job_id, engine, engine.name, operation, parameters, user_id
+        )
+
+    def _execute_tracked_job(
+        self,
+        job_id: str,
+        engine: BaseEngine,
+        engine_name: str,
+        operation: str,
+        parameters: dict[str, Any],
+        user_id: str | None,
+    ) -> dict[str, Any]:
+
         # Safe execution (Item 10): enforce the per-user concurrent-job limit
         # exactly once, before any attempt runs.
         if not _check_user_limit(user_id):
@@ -783,6 +829,7 @@ class JobManager:
                         parameters,
                         timeout,
                         user_id,
+                        isolate_processes=self._isolate_processes,
                     )
                     # Success - persist and return
                     stored_artifacts = []

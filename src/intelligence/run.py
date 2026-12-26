@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +19,9 @@ from src.artifacts.manager import artifact_manager
 from src.core.errors import (
     ArtifactNotFoundError,
     RequestValidationError,
-    TrinityError,
 )
+from src.engines.base import BaseEngine
+from src.engines.registry import registry
 from src.intelligence.intent_planner import llm_parse_intent_and_plan
 from src.jobs.manager import job_manager
 
@@ -249,39 +251,39 @@ def _collect_docs(step_outputs: list[dict[str, Any]]) -> list[dict[str, Any]]:
 async def _execute_engine(
     engine: str, operation: str, parameters: dict[str, Any]
 ) -> dict[str, Any]:
-    """Execute one step on the tracked job path.
+    """Execute one step through the tracked job manager and registry."""
+    if engine == "literature" and not registry.has("literature"):
+        from src.engines.literature import LiteratureEngine
 
-    Every registry engine runs through the job manager. Literature is backed
-    by the shared RagPipeline helpers rather than a registry engine (matching
-    POST /api/engines/literature), so it is called directly.
-    """
-    if engine == "literature":
-        from src.rag.literature import literature_ingest, literature_query
-
-        try:
-            if operation == "ingest":
-                result = await asyncio.to_thread(literature_ingest, parameters)
-            else:
-                result = await asyncio.to_thread(literature_query, parameters)
-        except RequestValidationError as exc:
-            return {
-                "success": False,
-                "job_id": "",
-                "result": {},
-                "artifacts": [],
-                "validation": None,
-                "errors": [exc.to_dict()],
-            }
-        return {
-            "success": True,
-            "job_id": "",
-            "result": result,
-            "artifacts": [],
-            "validation": None,
-            "errors": [],
-        }
+        return await asyncio.to_thread(
+            job_manager.run_instance_sync, LiteratureEngine(), operation, parameters
+        )
     return await asyncio.to_thread(
         job_manager.run_sync, engine, operation, parameters
+    )
+
+
+async def _execute_attachment_engine(
+    engine_name: str,
+    operation: str,
+    parameters: dict[str, Any],
+    *,
+    fallback_factory: Callable[[], BaseEngine],
+) -> dict[str, Any]:
+    """Dispatch an attachment engine call through JobManager.
+
+    Prefers the active registry engine when it advertises *operation*; falls
+    back to *fallback_factory* on the same tracked ``JobManager`` path when
+    the registry selected a native bridge without that Python-only capability.
+    """
+    if registry.has(engine_name):
+        registered = registry.get(engine_name)
+        if operation in getattr(registered, "capabilities", ()):
+            return await asyncio.to_thread(
+                job_manager.run_sync, engine_name, operation, parameters
+            )
+    return await asyncio.to_thread(
+        job_manager.run_instance_sync, fallback_factory(), operation, parameters
     )
 
 
@@ -419,21 +421,17 @@ async def _process_attachments(
             continue
 
         if suffix in ATTACHMENT_PDF_SUFFIXES:
-            # document_parse is implemented by the Python vision engine (pypdf).
-            # Native vision advertises no PDF op, so call the Python engine
-            # directly; it refuses with capability_unavailable when pypdf is
-            # absent instead of inventing text.
+            # Prefer the registry-selected vision engine when it supports
+            # document_parse; fall back via tracked JobManager when native vision
+            # is active (PDF parsing is Python-only).
             from src.engines.vision.engine import VisionEngine
 
-            try:
-                parsed_result = await asyncio.to_thread(
-                    VisionEngine().execute,
-                    "document_parse",
-                    {"artifact_id": aid},
-                )
-                parsed = {"success": True, "result": parsed_result.result}
-            except TrinityError as exc:
-                parsed = {"success": False, "errors": [exc.to_dict()]}
+            parsed = await _execute_attachment_engine(
+                "vision",
+                "document_parse",
+                {"artifact_id": aid},
+                fallback_factory=VisionEngine,
+            )
             if not parsed.get("success"):
                 errors.extend(
                     _attachment_errors(
@@ -540,13 +538,12 @@ async def _process_attachments(
         if suffix in ATTACHMENT_CAD_SUFFIXES:
             from src.engines.cad.engine import CADEngine
 
-            try:
-                cad_result = await asyncio.to_thread(
-                    CADEngine().execute, "parse", {"artifact_id": aid}
-                )
-                parsed = {"success": True, "result": cad_result.result}
-            except TrinityError as exc:
-                parsed = {"success": False, "errors": [exc.to_dict()]}
+            parsed = await _execute_attachment_engine(
+                "cad",
+                "parse",
+                {"artifact_id": aid},
+                fallback_factory=CADEngine,
+            )
             if not parsed.get("success"):
                 errors.extend(
                     _attachment_errors(
@@ -599,13 +596,12 @@ async def _process_attachments(
         if suffix in ATTACHMENT_PCB_SUFFIXES:
             from src.engines.pcb import PcbEngine
 
-            try:
-                pcb_result = await asyncio.to_thread(
-                    PcbEngine().execute, "parse", {"artifact_id": aid}
-                )
-                parsed = {"success": True, "result": pcb_result.result}
-            except TrinityError as exc:
-                parsed = {"success": False, "errors": [exc.to_dict()]}
+            parsed = await _execute_attachment_engine(
+                "pcb",
+                "parse",
+                {"artifact_id": aid},
+                fallback_factory=PcbEngine,
+            )
             if not parsed.get("success"):
                 errors.extend(
                     _attachment_errors(
