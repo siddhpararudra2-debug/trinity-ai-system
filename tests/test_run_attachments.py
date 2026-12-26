@@ -413,15 +413,15 @@ def test_kicad_attachment_used_as_starting_design_routes_to_pcb_generate(client,
     assert body["engine"] == "pcb"
     assert body["operation"] == "generate"
     assert body["template"] == "cad_pcb_firmware_verify"
-    assert [step["engine"] for step in body["steps"]] == ["pcb", "firmware", "verification"]
+    assert [step["engine"] for step in body["steps"]] == ["pcb", "verification"]
     assert body["steps"][0]["parameters"]["width_mm"] == pytest.approx(50.0)
     assert body["steps"][0]["parameters"]["height_mm"] == pytest.approx(40.0)
     refs = [c.get("ref") for c in body["steps"][0]["parameters"].get("components") or []]
     assert refs == ["U1", "U2"]
     assert body["steps"][0]["result"]["component_count"] == 2
     # Verification runs on the generated components (datasheet-backed when matched).
-    assert body["steps"][2]["engine"] == "verification"
-    assert "verified_count" in body["steps"][2]["result"]
+    assert body["steps"][1]["engine"] == "verification"
+    assert "verified_count" in body["steps"][1]["result"]
     assert "parsed by pcb/parse" in body["answer"]
 
 
