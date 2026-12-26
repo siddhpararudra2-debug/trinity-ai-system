@@ -6,7 +6,7 @@ M34 is partially implemented (feedback route + analytics flag; error
 reports, events and the feedback CLI are still open). M35 (launch
 check) and production hosting follow-ups (TLS/reverse proxy) remain
 open. Stage 15 fix mode and offline embeddings are landed (server-side
-API + tests; Report-tab fix UI not shipped; semantic-paraphrase quality
+API + tests + INSPECT/FIX/EXPLAIN controls on `/designs/view` (G22 DONE, no separate Report tab); semantic-paraphrase quality
 unverified on machines without the local embedding model installed).
 
 ## Stage 12 (M25-M29) - Complete
@@ -74,7 +74,7 @@ The pre-existing TypeScript/module-resolution errors described in the original S
 **A7 Explain and Fix (2 wks, after A6).**
 - **Explain:** read-only. Every claim cites a check id or record field from the report. Test that each cited id exists. [NEEDS: report data structure, citation validation]
 - **Fix:** takes a FAILED report and returns a record patch. The server validates the patch with the normal loaders and shows a diff. Only after the user confirms does it save (a snapshot is made first), re-run Inspect, and show before and after. If a new FAIL appears, offer a one-click restore. Max 3 attempts. Tests: good patch, invalid patch refused, patch that makes things worse. [NEEDS: patch validation, snapshot infrastructure, UI buttons]
-- **UI (not shipped):** "Explain" and "Propose fix" buttons on the Report tab were planned but are absent from the current frontend; the API endpoints above are what landed.
+- **UI (shipped on `/designs/view`):** `FixInspectExplain.tsx` provides INSPECT / FIX / EXPLAIN controls on `/designs/view` (G22 DONE; no separate "Report tab"), calling `/api/projects/{id}/inspect`, `/api/fix/propose/{id}`, `/api/fix/apply/{id}`, and `/api/fix/restore/{id}`.
 
 **M30 accounts (1.5 wks).** Signup, verify, login, refresh, logout, reset, delete my account. In-app login screen; signed-out use stays on the free tier. Tests: lockout, expired tokens, replayed reset links. [NEEDS: already complete from Stage 13]
 

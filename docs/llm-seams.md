@@ -49,7 +49,7 @@ the flow never decides whether the result passed.
 
 ### 4. Fix mode - `/api/fix/propose/{id}` + `/api/fix/apply/{id}` + `/api/fix/restore/{id}`
 
-A model (future) may propose a fix as text, but the shipped fix path is deterministic: `src/engines/crosscheck/fix.py` generates rule-based patches for C02/C03/C04/C08/C09/C10/C11 recomputed from the live record. A patch is validated through `DesignRecord.from_dict` and a staleness guard before apply; invalid/stale patches are refused. Apply snapshots first (`fix:attempt-N`), saves, re-runs the report, and returns before/after + `made_worse` + a restore pointer (max 3 attempts). Unfixable checks remain hints (`FIX_HINT`). The model never chooses the verdict and never bypasses validation. The Report-tab fix UI is not shipped; the API flow is the shipped surface.
+A model (future) may propose a fix as text, but the shipped fix path is deterministic: `src/engines/crosscheck/fix.py` generates rule-based patches for C02/C03/C04/C08/C09/C10/C11 recomputed from the live record. A patch is validated through `DesignRecord.from_dict` and a staleness guard before apply; invalid/stale patches are refused. Apply snapshots first (`fix:attempt-N`), saves, re-runs the report, and returns before/after + `made_worse` + a restore pointer (max 3 attempts). Unfixable checks remain hints (`FIX_HINT`). The model never chooses the verdict and never bypasses validation. The INSPECT/FIX/EXPLAIN controls ship on `/designs/view` (`frontend/components/trinity/FixInspectExplain.tsx`, no separate "Report tab") backed by this API flow.
 
 ### 5. RAG / embeddings - `src/rag` + `src/embeddings`
 
