@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS vectors (
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
 
-def _fnv1a(token: str) -> int:
+def fnv1a(token: str) -> int:
     """FNV-1a 32-bit; deterministic across processes and platforms."""
     value = 2166136261
     prime = 16777619
@@ -65,7 +65,7 @@ def embed(text: str, dim: int = 256) -> list[float]:
         raise ValueError("dim must be at least 8")
     vec = [0.0] * dim
     for token in _tokenize(text):
-        vec[_fnv1a(token) % dim] += 1.0
+        vec[fnv1a(token) % dim] += 1.0
     norm = math.sqrt(sum(v * v for v in vec))
     if norm == 0.0:
         return vec

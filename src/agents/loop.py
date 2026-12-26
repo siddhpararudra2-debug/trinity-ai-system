@@ -38,7 +38,7 @@ AGENT_SYSTEM_PROMPT = (
 )
 
 
-def _first_json_object(text: str) -> str | None:
+def extract_first_json_object(text: str) -> str | None:
     """Extract the first balanced {...} block; models add prose despite
     instructions, and that must degrade to a parse error, not a guess."""
     start = text.find("{")
@@ -70,7 +70,7 @@ def _first_json_object(text: str) -> str | None:
 def _parse_action(reply: str) -> dict[str, Any]:
     if reply is None:
         raise ValueError("model returned nothing")
-    block = _first_json_object(reply)
+    block = extract_first_json_object(reply)
     if block is None:
         raise ValueError("reply contained no JSON object")
     action = json.loads(block)

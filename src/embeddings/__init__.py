@@ -26,7 +26,7 @@ from typing import Any
 
 import numpy as np
 
-from src.utils.vector_store import _fnv1a as _bucket
+from src.utils.vector_store import fnv1a as _bucket
 
 # ---------------------------------------------------------------------------
 # Configuration — model name in config, env-swappable
