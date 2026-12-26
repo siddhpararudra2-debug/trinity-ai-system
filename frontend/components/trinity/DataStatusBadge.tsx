@@ -6,9 +6,13 @@ type DataStatusBadgeProps = {
 /**
  * Visible warning for G14/G15 data that is not fully verified.
  *
- * The API returns `VERIFIED`, `PARTIAL`, `UNVERIFIED_PLACEHOLDER` or `DEMO`;
- * only `VERIFIED` data gets no badge. A missing status is treated as unknown and
- * also warns, so a UI mistake cannot silently present data as verified.
+ * The API returns `VERIFIED`, `PARTIAL`, `UNVERIFIED_PLACEHOLDER` or `DEMO`.
+ * With the shipped `.env.dummy` default (`TRINITY_DEMO_DATA=1`), the status is
+ * `DEMO` and this badge renders `DEMO DATA (synthetic)`. When `TRINITY_DEMO_DATA`
+ * is removed and real `data/g14.json`/`g15.json` are absent, it falls back to
+ * `UNVERIFIED_PLACEHOLDER` and renders `Unverified data (...)`. Only `VERIFIED`
+ * data gets no badge; missing status warns so a UI mistake cannot masquerade
+ * as verified.
  */
 export default function DataStatusBadge({
   status,

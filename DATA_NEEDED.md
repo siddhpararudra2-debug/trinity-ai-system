@@ -4,10 +4,17 @@ This repository does not invent real-looking prices or fabrication
 capabilities. G14 (parts pricing) and G15 (fab search) are code-complete but
 remain blocked until someone supplies data from a published, verifiable source.
 
-Current state: both datasets fall back to `data/g14.placeholder.json` and
-`data/g15.placeholder.json`, which are deliberately fake (`PLACEHOLDER-*` ids,
-`0` / `999` values). The loader reports `UNVERIFIED_PLACEHOLDER`, the API
-returns `data_status`, and the UI shows an **Unverified data** badge.
+Current shipped state: `.env.dummy` sets `TRINITY_DEMO_DATA=1` (loaded at
+import by `src/core/config.py`), so out of the box `src/verified_data.py`
+serves synthetic demo datasets (`data/g14.demo.json`, `data/g15.demo.json`,
+`data/datasheets.demo.json`). The loader reports `DEMO`, the API returns
+`data_status: "DEMO"`, and the UI shows a **`DEMO DATA (synthetic)`** badge.
+
+Fallback without demo mode: when `TRINITY_DEMO_DATA` is removed/unset and
+real `data/g14.json` / `data/g15.json` are absent, both datasets fall back to
+`data/g14.placeholder.json` and `data/g15.placeholder.json` (`PLACEHOLDER-*`
+ids, `0` / `999` values), the loader reports `UNVERIFIED_PLACEHOLDER`, and
+the UI shows an **Unverified data** badge.
 
 No audit notes for G14/G15 are stored at commit `49ef732`; that commit is the
 offline-RAG work (`feat(rag): offline embeddings...`), not a G14/G15 audit.
@@ -91,7 +98,8 @@ Status meanings:
 |---|---|
 | `VERIFIED` | every supplied record is verified and sourced |
 | `PARTIAL` | some supplied records are verified; some are not |
-| `UNVERIFIED_PLACEHOLDER` | no supplied record is verified, or the placeholder file was used |
+| `UNVERIFIED_PLACEHOLDER` | fallback when `TRINITY_DEMO_DATA` is unset and real `g14.json`/`g15.json` are absent (or no supplied record is verified) |
+| `DEMO` | synthetic demo datasets (`data/*.demo.json`) served when `TRINITY_DEMO_DATA=1` (shipped `.env.dummy` default) |
 
 For G15 the API/UI status also considers coverage: a verified record for one
 base fab out of fifteen produces `PARTIAL`, and each row carries its own
@@ -160,18 +168,16 @@ python -m pytest tests/test_verified_data_g14_g15.py -q
 - API: every `/api/parts`, `/api/fabs`, `/api/fabs/search`, BOM CSV/XLSX and
   `bom-priced.csv` row carries `data_status`; list/export responses also send
   the `X-Data-Status` header.
-- UI: `frontend/components/trinity/DataStatusBadge.tsx` renders
-  **Unverified data** whenever the status is not `VERIFIED`, on
-  `/parts-and-fabs` (parts, BOM, fabs) and `/designs/view` (verification).
-- Verification report: `assemble_report()` includes `data_status`; the rendered
-  HTML shows an **Unverified data** note when it is not `VERIFIED`. The current
-  checks (C00-C11) do not consume G14/G15 price or fab data, so they never claim
-  a price or fab choice is verified. A future check that consumes this data must
-  gate its verdict on this status.
+- UI: `frontend/components/trinity/DataStatusBadge.tsx` renders **`DEMO DATA (synthetic)`** in the shipped `.env.dummy` demo mode (`TRINITY_DEMO_DATA=1`, `data_status === 'DEMO'`), and **`Unverified data`** for non-verified fallback states (`UNVERIFIED_PLACEHOLDER`, `PARTIAL`, or unknown) whenever the status is not `VERIFIED`, on `/parts-and-fabs` (parts, BOM, fabs) and `/designs/view` (verification).
+- Verification report: `assemble_report()` includes `data_status`; the rendered HTML shows a **DEMO DATA** notice in demo mode (`TRINITY_DEMO_DATA=1`, shipped default) and an **Unverified data** note in fallback states (`UNVERIFIED_PLACEHOLDER` / `PARTIAL`) when it is not `VERIFIED`. The current checks (C00-C11) do not consume G14/G15 price or fab data, so they never claim a price or fab choice is verified. A future check that consumes this data must gate its verdict on this status.
 
-## Placeholders
+## Placeholders and demo datasets
 
-`data/g14.placeholder.json` and `data/g15.placeholder.json` contain four
-obviously fake records each, all `verified: false`. They exist so the UI and
-API can be exercised end-to-end without implying real supplier data. Do not
-copy placeholder values into a real file and flip `verified`.
+`data/g14.demo.json`, `data/g15.demo.json`, and `data/datasheets.demo.json`
+provide synthetic MVP demo records (`status: "DEMO"`) when `TRINITY_DEMO_DATA=1`
+(the shipped `.env.dummy` default). `data/g14.placeholder.json` and
+`data/g15.placeholder.json` contain four obviously fake records each, all
+`verified: false`, used only as the `UNVERIFIED_PLACEHOLDER` fallback when
+`TRINITY_DEMO_DATA` is removed and real `data/g14.json`/`data/g15.json` are
+absent. Do not copy demo or placeholder values into a real file and flip
+`verified`.
