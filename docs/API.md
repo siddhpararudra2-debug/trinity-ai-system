@@ -7,7 +7,7 @@ Grounded in the live route table (`src/api/routes.py`, mounted under `/api`) and
 - **Envelope:** engine/workflow executions return `{success, engine, operation, result, artifacts, validation, errors, job_id}`. Tracked failures return `success:false` (HTTP 200) with errors; unknown ids/resources are real 404s.
 - **Limits:** exports/downloads and LLM/agent calls are metered per-day; over-limit returns an honest 402 naming the plan and limit (`src/api/limits.py`).
 
-## Route index (75 routes)
+## Route index (92 routes)
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -86,6 +86,23 @@ Grounded in the live route table (`src/api/routes.py`, mounted under `/api`) and
 | POST | `/engines/literature` | Typed literature engine request |
 | POST | `/engines/{engine}` | Fallback dispatch for any other registered engine |
 | POST | `/run` | Rule-based /run orchestration (router -> plan -> engines) |
+| GET | `/templates` | List available design templates |
+| POST | `/templates/{template_id}/generate` | Generate a design from a template |
+| POST | `/accounts/signup` | Create an M30 account |
+| POST | `/accounts/verify` | Verify an account email token |
+| POST | `/accounts/refresh` | Rotate a refresh token for a new access pair |
+| POST | `/accounts/reset-request` | Request a password-reset token |
+| POST | `/accounts/reset-confirm` | Confirm a password reset |
+| POST | `/accounts/logout` | Revoke the current refresh token |
+| GET | `/accounts/me` | Current account profile |
+| DELETE | `/accounts/me` | Delete the current account |
+| GET | `/billing/plans` | List billing plans and prices |
+| POST | `/billing/checkout` | Start a Razorpay checkout for a plan |
+| POST | `/billing/webhook` | Razorpay webhook receiver (signature-verified) |
+| GET | `/billing/subscription` | Current user's subscription state |
+| POST | `/billing/cancel` | Cancel the current subscription |
+| GET | `/billing/plan-token` | Signed offline plan token for the current subscription |
+| GET | `/trust` | Trust index: company, support email, policy version and all policies |
 
 ## Core concepts
 
@@ -103,7 +120,10 @@ Fix mode proposes rule-based patches for implemented check ids (C02, C03, C04, C
 - **Projects:** `GET /projects` lists records (unreadable ones show their error, not hidden). `PUT /projects/{record_id}` validates and saves. `GET /projects/{record_id}/inspect` is read-only. `GET /projects/{record_id}/report` renders the fresh HTML report.
 - **Snapshots:** list/compare/restore under `/projects/{record_id}/snapshots*` (restore snapshots current state first).
 - **BOM:** `/bom.csv`, `/bom.xlsx` (BOM + meta sheet, no formulas), `/bom-priced.csv` (Convention 9: `bom_value`, `bom_package`, `source`, `price_note`; stale >90 days labeled), `/bom/rebuild` rebuilds from PCB.
-- **Reference/parts/fabs:** `/reference`, `/match?tags=`, `/projects/from-reference/{design_id}`, `/reference/candidates/{design_id}`, `/parts`, `/fabs`.
+- **Reference/parts/fabs:** `/reference`, `/match?tags=`, `/projects/from-reference/{design_id}`, `/reference/candidates/{design_id}`, `/parts`, `/fabs`, `/fabs/search` (capability/distance filters).
+- **Templates:** `GET /templates` lists design templates; `POST /templates/{template_id}/generate` generates a design from one.
+- **Accounts:** `/accounts/signup|verify|refresh|reset-request|reset-confirm|logout` and `GET|DELETE /accounts/me` (M30; JWT access + rotating refresh, see Auth above).
+- **Billing:** `GET /billing/plans`, `POST /billing/checkout`, `POST /billing/webhook` (signature-verified), `GET /billing/subscription`, `POST /billing/cancel`, `GET /billing/plan-token` (offline-grant token).
 - **Execution:** `/execute` (engine op), `/math/solve`, `/cad/generate|families|nest|drawings`, `/cad/catalog`, `/requirements/execute` (single-domain), `/workflows/execute` (DAG; failed deps block dependents as `queued`; `{node:<id>}.result.<path>` threads results), `/intelligence/stream-plan` (SSE; final frame is a validated executable plan or an honest refusal/fallback), `/agents/{role}/run`.
 - **Artifacts/uploads:** `POST /uploads` stores a file as an artifact; `GET /artifacts/{artifact_id}` downloads (metered).
 - **Update:** `/update/check` never downloads; `/update/apply` requires `{confirm:true}` and stages a hash/layout-verified update for next boot.
