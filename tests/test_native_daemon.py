@@ -184,16 +184,23 @@ BOOT_SILENT = (script(), False, False)
 def _isolated_singleton(monkeypatch):
     """Run each test against a clean daemon singleton with daemon enabled."""
     monkeypatch.delenv(DAEMON_ENV_VAR, raising=False)
-    saved = (nb._daemon, nb._daemon_boot_failed, nb._atexit_hook_installed)
+    saved = (
+        nb._daemon,
+        nb._daemon_boot_failed,
+        nb._daemon_boot_failed_meta,
+        nb._atexit_hook_installed,
+    )
     with nb._daemon_lock:
         nb._daemon = None
         nb._daemon_boot_failed = set()
+        nb._daemon_boot_failed_meta = {}
     yield
     running = nb._daemon
     with nb._daemon_lock:
         nb._daemon = saved[0]
         nb._daemon_boot_failed = set(saved[1])
-        nb._atexit_hook_installed = saved[2]
+        nb._daemon_boot_failed_meta = dict(saved[2])
+        nb._atexit_hook_installed = saved[3]
     if running is not None:
         running.kill()  # a test that booted a scripted child
 
@@ -413,6 +420,68 @@ def test_get_daemon_caches_one_instance_per_exe(monkeypatch):
         {"request_id": "r1", "engine": "research", "operation": "search"}
     )
     assert out["request_id"] == "r1"
+
+
+def test_get_daemon_does_not_reuse_across_mismatched_workspaces(
+    monkeypatch, tmp_path
+):
+    pop = Popener([ONE_SHOT, ONE_SHOT])
+    monkeypatch.setattr(nb.subprocess, "Popen", pop)
+    ws1 = tmp_path / "ws1"
+    ws2 = tmp_path / "ws2"
+    ws1.mkdir()
+    ws2.mkdir()
+
+    monkeypatch.setenv("TRINITY_STORAGE_ROOT", str(ws1))
+    daemon1 = nb.get_daemon("C:/fake/Trinity.exe")
+    assert daemon1 is not None
+
+    # Switching storage root / workspace shuts down the previous daemon
+    # instead of leaking cross-workspace state.
+    monkeypatch.setenv("TRINITY_STORAGE_ROOT", str(ws2))
+    daemon2 = nb.get_daemon("C:/fake/Trinity.exe")
+    assert daemon2 is not None
+    assert daemon2 is not daemon1
+    assert pop.spawned == 2
+    assert pop.procs[0].written[-1] == b"exit\n"
+
+
+def test_boot_failure_cache_invalidates_on_binary_replacement(
+    monkeypatch, tmp_path
+):
+    exe = tmp_path / "Trinity.exe"
+    exe.write_bytes(b"broken-v1")
+    pop = Popener([BOOT_SILENT, ONE_SHOT])
+    monkeypatch.setattr(nb.subprocess, "Popen", pop)
+
+    assert nb.get_daemon(str(exe)) is None
+    # Unchanged binary stays blacklisted.
+    assert nb.get_daemon(str(exe)) is None
+    assert pop.spawned == 1
+
+    # Replacing binary on disk invalidates the cached failure immediately.
+    exe.write_bytes(b"repaired-binary-v2")
+    daemon = nb.get_daemon(str(exe))
+    assert daemon is not None
+    assert pop.spawned == 2
+
+
+def test_boot_failure_cache_expires_after_cooldown(monkeypatch, tmp_path):
+    exe = tmp_path / "Trinity.exe"
+    exe.write_bytes(b"flaky-v1")
+    pop = Popener([BOOT_SILENT, ONE_SHOT])
+    monkeypatch.setattr(nb.subprocess, "Popen", pop)
+    now = {"t": 100.0}
+    monkeypatch.setattr(nb.time, "monotonic", lambda: now["t"])
+
+    assert nb.get_daemon(str(exe)) is None
+    assert nb.get_daemon(str(exe)) is None
+    assert pop.spawned == 1
+
+    now["t"] += nb.DAEMON_BOOT_RETRY_COOLDOWN_S + 1.0
+    daemon = nb.get_daemon(str(exe))
+    assert daemon is not None
+    assert pop.spawned == 2
 
 
 def test_artifact_copy_out_unlinks_inside_daemon_workspace(monkeypatch, tmp_path):
