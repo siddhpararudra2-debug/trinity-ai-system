@@ -64,30 +64,33 @@ def test_step_export_returns_unavailable_without_cad_kernel(monkeypatch) -> None
     assert "unavailable without CAD kernel" in text
 
 
+class _FakeCADBase:
+    name = "cad"
+    version = "test"
+    capabilities = ("export",)
+
+    def describe(self) -> dict[str, object]:
+        return {
+            "name": self.name,
+            "version": self.version,
+            "capabilities": list(self.capabilities),
+        }
+
+
 def test_step_export_real_when_kernel_available(monkeypatch) -> None:
     import src.api.routes as routes
 
     if not routes.kernel_info().get("available"):
         # No-kernel environment is covered above; synthetic route test can inject.
-        class FakeCAD:
-            # EngineRegistry keys every engine by its protocol-level name.
-            name = "cad"
-            version = "test"
-            capabilities = ("export",)
-
-            def describe(self):
-                return {
-                    "name": self.name,
-                    "version": self.version,
-                    "capabilities": list(self.capabilities),
-                }
-
-            def execute_export(self, _params):
+        class FakeCAD(_FakeCADBase):
+            def execute_export(self, params):
                 from src.engines.base import EngineResult
                 from pathlib import Path
                 import tempfile
 
-                work = Path(tempfile.mkdtemp(prefix="g18_step_"))
+                scratch = params.get("scratch_dir")
+                work = Path(scratch) if scratch else Path(tempfile.mkdtemp(prefix="g18_step_"))
+                work.mkdir(parents=True, exist_ok=True)
                 step = work / "part.step"
                 step.write_text("ISO-10303-21;\nEND-ISO-10303-21;\n", encoding="utf-8")
                 return EngineResult(success=True, engine="cad", operation="export", pending_artifacts=[(str(step), "step")])
@@ -99,3 +102,37 @@ def test_step_export_real_when_kernel_available(monkeypatch) -> None:
     assert response.status_code == 200, response.text
     assert response.content
     assert response.headers["content-type"].startswith("model/step")
+
+
+def test_step_export_refuses_path_outside_scratch_dir(monkeypatch, tmp_path) -> None:
+    import src.api.routes as routes
+    from src.engines.base import EngineResult
+
+    outside_dir = tmp_path / "protected_outside"
+    outside_dir.mkdir()
+    outside_step = outside_dir / "escape.step"
+    outside_step.write_text("ISO-10303-21;\nEND-ISO-10303-21;\n", encoding="utf-8")
+    keep_sentinel = outside_dir / "keep.txt"
+    keep_sentinel.write_text("do-not-delete", encoding="utf-8")
+
+    class EscapingCAD(_FakeCADBase):
+        def execute_export(self, _params):
+            return EngineResult(
+                success=True,
+                engine="cad",
+                operation="export",
+                pending_artifacts=[(str(outside_step), "step")],
+            )
+
+    monkeypatch.setattr(routes, "kernel_info", lambda: {"available": True})
+    monkeypatch.setattr("src.engines.cad.engine.CADEngine", EscapingCAD)
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/exports/step",
+            json={"type": "quadcopter_frame", "parameters": {}},
+        )
+    assert response.status_code == 500
+    assert "outside" in response.text.lower()
+    assert outside_dir.is_dir()
+    assert keep_sentinel.is_file()
+    assert outside_step.is_file()
