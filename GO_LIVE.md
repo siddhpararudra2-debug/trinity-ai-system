@@ -33,16 +33,21 @@ the items still open before a real production launch.
   library paths are all read from env at startup.
 
 ## Real LLM
-- The keyless local adapter reads `TRINITY_MODEL_ENDPOINT` (full
-  OpenAI-compatible `chat/completions` URL) and `TRINITY_MODEL_NAME`
-  (`LLM-LINK:` seam documented in `LLM_INTEGRATION.md`). With no
-  endpoint configured it refuses truthfully instead of pretending a
-  model is attached.
-- Real LLM endpoint integration needed (OpenAI, Anthropic, etc.).
-- Set `TRINITY_MODEL_ENDPOINT` / `TRINITY_MODEL_NAME` (and optionally
-  `TRINITY_MODEL_API_KEY`) in the environment once provisioned. The
-  `.env.dummy` keys `LLM_BASE_URL` / `LLM_API_KEY` are not read by the
-  client today; `LLM_MODEL_NAME` is only a fallback model name.
+- Shipped default provider: `config/model_config.yaml` sets
+  `default_provider: "openai"` (`OpenAIClient`, requiring `OPENAI_API_KEY`).
+  With no key set, `get_adapter().available()` is `False` and LLM surfaces
+  refuse truthfully instead of pretending a model is attached.
+- Override provider at runtime via `LLM_PROVIDER` (or
+  `TRINITY_MODEL_PROVIDER` / `MODEL_PROVIDER`): `openai` (`OPENAI_API_KEY`),
+  `claude`/`anthropic` (`ANTHROPIC_API_KEY`), or `local`.
+- To use a keyless local OpenAI-compatible server (Ollama, LM Studio,
+  llama.cpp, vLLM), select `LLM_PROVIDER=local` (or set
+  `default_provider: "local"` in `config/model_config.yaml`) and configure
+  `TRINITY_MODEL_ENDPOINT` / `TRINITY_MODEL_NAME` (optional
+  `TRINITY_MODEL_API_KEY`). When `TRINITY_MODEL_ENDPOINT` /
+  `TRINITY_MODEL_NAME` are unset, `src/llm/adapters.py` (`get_adapter()`)
+  reads `.env.dummy`'s `LLM_BASE_URL` and `LLM_MODEL_NAME` as fallbacks
+  (`LLM_API_KEY` is not read by `LocalClient`). See `LLM_INTEGRATION.md`.
 
 ## Datasheets
 - Datasheet facts live in `src/engines/parts/parts.json` on each catalog

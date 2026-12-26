@@ -54,7 +54,7 @@ Trinity is a local-first, deterministic hardware-design system. The core rule is
 
 ## Config, data, and safety
 
-- **Config**: env-driven (`src/core/config.py`); `.env.dummy` documents defaults, real env wins. Production refuses wildcard/empty CORS. LLM endpoint is `TRINITY_MODEL_ENDPOINT` / `TRINITY_MODEL_NAME` (optional key); missing endpoint => truthful refusal.
+- **Config**: env-driven (`src/core/config.py`); `.env.dummy` documents defaults, real env wins. Production refuses wildcard/empty CORS. Default LLM provider in `config/model_config.yaml` is `openai` (`OPENAI_API_KEY`); local mode (`LLM_PROVIDER=local`) reads `TRINITY_MODEL_ENDPOINT` (falling back to `LLM_BASE_URL` in `src/llm/adapters.py`) and `TRINITY_MODEL_NAME` (optional `TRINITY_MODEL_API_KEY`), and missing credentials/endpoints yield truthful refusals.
 - **Data & migrations**: `DATA_SCHEMA.json` version marker; explicit migration chain; future/corrupt markers refuse rather than guess. SQLite WAL; one writer (the API) owns the DB.
 - **Safety/limits**: per-day plan limits with honest 402s; signed, deduped billing webhooks; sandboxed/allowlisted execution for worker/shell paths; no silent fallbacks that claim success.
 
