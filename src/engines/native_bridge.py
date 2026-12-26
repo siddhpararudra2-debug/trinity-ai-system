@@ -30,6 +30,7 @@ Otherwise registry.py keeps the ScaffoldEngine registrations.
 from __future__ import annotations
 
 import atexit
+import hashlib
 import json
 import logging
 import os
@@ -398,6 +399,9 @@ def reset_native_status() -> None:
     global _status_cache
     with _status_lock:
         _status_cache = None
+    with _daemon_lock:
+        _daemon_boot_failed.clear()
+        _daemon_boot_failed_meta.clear()
 
 
 class NativeDaemon:
@@ -432,8 +436,14 @@ class NativeDaemon:
     like the single-shot transport does.
     """
 
-    def __init__(self, exe: str, noise_cap: int = DAEMON_NOISE_LINE_CAP) -> None:
+    def __init__(
+        self,
+        exe: str,
+        noise_cap: int = DAEMON_NOISE_LINE_CAP,
+        storage_root: str = "",
+    ) -> None:
         self._exe = exe
+        self._storage_root = storage_root
         self._lock = threading.Lock()
         self._proc: subprocess.Popen[bytes] | None = None
         self._workspace = ""
@@ -711,10 +721,69 @@ def current_job_timeout(default_s: float) -> float:
     return max(0.05, min(float(default_s), deadline - time.monotonic()))
 
 
-# Exes whose boot handshake failed once — remembered so every later call
-# falls straight back to single-shot instead of re-paying the failure.
+# Exes whose boot handshake failed — remembered with binary fingerprint
+# and bounded cooldown so a repaired/replaced binary is retried promptly.
+DAEMON_BOOT_RETRY_COOLDOWN_S = 60.0
 _daemon_boot_failed: set[str] = set()
+_daemon_boot_failed_meta: dict[str, tuple[tuple[int, int, str] | None, float]] = {}
 _atexit_hook_installed = False
+
+
+def _resolve_workspace_key(workspace: str | Path | None = None) -> str:
+    raw: str | Path | None = workspace
+    if raw is None:
+        env_root = os.getenv("TRINITY_STORAGE_ROOT", "")
+        if env_root:
+            raw = env_root
+        else:
+            from src.core.config import settings  # noqa: PLC0415
+
+            raw = settings.storage_root
+    if not raw:
+        return ""
+    try:
+        return str(Path(raw).resolve())
+    except (OSError, ValueError):
+        return str(raw)
+
+
+def _exe_fingerprint(exe: str) -> tuple[int, int, str] | None:
+    path = Path(exe)
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    digest = ""
+    if path.is_file() and st.st_size <= 16 * 1024 * 1024:
+        try:
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+        except OSError:
+            digest = ""
+    return (st.st_mtime_ns, st.st_size, digest)
+
+
+def _is_boot_failed_locked(exe: str) -> bool:
+    if exe not in _daemon_boot_failed:
+        _daemon_boot_failed_meta.pop(exe, None)
+        return False
+    meta = _daemon_boot_failed_meta.get(exe)
+    if meta is None:
+        return True
+    recorded_fp, failed_at = meta
+    current_fp = _exe_fingerprint(exe)
+    if (
+        current_fp != recorded_fp
+        or (time.monotonic() - failed_at) >= DAEMON_BOOT_RETRY_COOLDOWN_S
+    ):
+        _daemon_boot_failed.discard(exe)
+        _daemon_boot_failed_meta.pop(exe, None)
+        return False
+    return True
+
+
+def _record_boot_failure_locked(exe: str) -> None:
+    _daemon_boot_failed.add(exe)
+    _daemon_boot_failed_meta[exe] = (_exe_fingerprint(exe), time.monotonic())
 
 
 def _shutdown_daemon() -> None:
@@ -729,28 +798,38 @@ def _shutdown_daemon() -> None:
             pass
 
 
-def get_daemon(exe: str) -> NativeDaemon | None:
-    """The shared daemon for `exe`, booting it on first use.
+def get_daemon(
+    exe: str, workspace: str | Path | None = None
+) -> NativeDaemon | None:
+    """The shared daemon for `(exe, workspace)`, booting it on first use.
 
     Returns None — without raising — when the daemon is forced off by
     env or its boot handshake failed, so the caller falls back to the
-    single-shot transport. A handshake failure is remembered for the
-    process lifetime: a binary that cannot speak the daemon protocol
-    will not get better by retrying.
+    single-shot transport. A boot failure is invalidated automatically if
+    the executable changes on disk (mtime/size/hash) or after the bounded
+    retry cooldown.
     """
     global _daemon, _atexit_hook_installed
-    if daemon_disabled() or exe in _daemon_boot_failed:
+    if daemon_disabled():
         return None
+    storage_key = _resolve_workspace_key(workspace)
     with _daemon_lock:
-        if _daemon is not None and _daemon._exe == exe:
+        if _is_boot_failed_locked(exe):
+            return None
+        if (
+            _daemon is not None
+            and _daemon._exe == exe
+            and _daemon._storage_root == storage_key
+        ):
             return _daemon
         if _daemon is not None:
             _daemon.shutdown()
-        daemon = NativeDaemon(exe)
+            _daemon = None
+        daemon = NativeDaemon(exe, storage_root=storage_key)
         try:
             daemon._ensure_live()
         except EngineExecutionError:
-            _daemon_boot_failed.add(exe)
+            _record_boot_failure_locked(exe)
             return None
         if not _atexit_hook_installed:
             _atexit_hook_installed = True
