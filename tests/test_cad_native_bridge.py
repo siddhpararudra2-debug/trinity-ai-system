@@ -6,7 +6,6 @@ Live native tests skip only when Trinity.exe is absent.
 from __future__ import annotations
 
 import pytest
-from fastapi.testclient import TestClient
 
 from src.core.errors import EngineExecutionError
 from src.engines import native_bridge as nb
@@ -20,7 +19,6 @@ from src.engines.native_bridge import (
     NativeStatus,
 )
 from src.engines.registry import bootstrap_engines, registry
-from src.main import app
 
 
 ENCLOSURE_PARAMS = {
@@ -51,15 +49,7 @@ def _clean_status():
     nb.reset_native_status()
 
 
-@pytest.fixture
-def restore_registry():
-    saved = dict(registry._engines)
-    yield
-    registry._engines.clear()
-    registry._engines.update(saved)
-
-
-def test_registry_uses_python_cad_when_native_missing(monkeypatch, restore_registry):
+def test_registry_uses_python_cad_when_native_missing(monkeypatch, reset_registry):
     monkeypatch.setattr(
         nb, "native_status", lambda refresh=False: NativeStatus(NATIVE_MISSING, None, "unset")
     )
@@ -69,7 +59,7 @@ def test_registry_uses_python_cad_when_native_missing(monkeypatch, restore_regis
     assert not isinstance(cad, (NativeBridgeEngine, NativeBrokenEngine))
 
 
-def test_registry_registers_native_cad_only_when_ok(monkeypatch, restore_registry):
+def test_registry_registers_native_cad_only_when_ok(monkeypatch, reset_registry):
     monkeypatch.setattr(
         nb,
         "native_status",
@@ -85,7 +75,7 @@ def test_registry_registers_native_cad_only_when_ok(monkeypatch, restore_registr
     assert "describe" in desc["capabilities"]
 
 
-def test_registry_broken_native_cad_fails_loudly(monkeypatch, restore_registry):
+def test_registry_broken_native_cad_fails_loudly(monkeypatch, reset_registry):
     broken = NativeStatus(NATIVE_BROKEN, "C:/q/Trinity.exe", "startup probe exited 1")
     monkeypatch.setattr(nb, "native_status", lambda refresh=False: broken)
     bootstrap_engines()
@@ -101,7 +91,9 @@ def test_registry_broken_native_cad_fails_loudly(monkeypatch, restore_registry):
     assert "startup probe exited 1" in str(err)
 
 
-def test_execute_reports_broken_native_cad_clearly(monkeypatch, restore_registry, tmp_path):
+def test_execute_reports_broken_native_cad_clearly(
+    monkeypatch, test_client, tmp_path
+):
     exe = _exe(tmp_path)
     monkeypatch.setenv(nb.EXEC_ENV_VAR, exe)
     monkeypatch.setattr(
@@ -112,11 +104,10 @@ def test_execute_reports_broken_native_cad_clearly(monkeypatch, restore_registry
     nb.reset_native_status()
     bootstrap_engines()
 
-    with TestClient(app) as client:
-        resp = client.post(
-            "/api/execute",
-            json={"engine": "cad", "operation": "generate", "parameters": ENCLOSURE_PARAMS},
-        )
+    resp = test_client.post(
+        "/api/execute",
+        json={"engine": "cad", "operation": "generate", "parameters": ENCLOSURE_PARAMS},
+    )
     assert resp.status_code == 200
     body = resp.json()
     assert body["success"] is False
@@ -133,7 +124,7 @@ def _native_exe_or_skip() -> str:
     return exe
 
 
-def test_native_cad_generate_matches_python_dimensions(monkeypatch, restore_registry):
+def test_native_cad_generate_matches_python_dimensions(monkeypatch, reset_registry):
     exe = _native_exe_or_skip()
     # Python reference (default/fallback path).
     py = CADEngine().execute("generate", ENCLOSURE_PARAMS)
@@ -169,7 +160,7 @@ def test_native_cad_generate_matches_python_dimensions(monkeypatch, restore_regi
     assert "json" in artifact_types
 
 
-def test_native_cad_boolean_subtract_works_through_bridge(monkeypatch, restore_registry):
+def test_native_cad_boolean_subtract_works_through_bridge(monkeypatch, reset_registry):
     exe = _native_exe_or_skip()
     monkeypatch.setenv(nb.EXEC_ENV_VAR, exe)
     nb.reset_native_status()

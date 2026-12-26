@@ -216,13 +216,21 @@ def test_runner_smoke_subprocess(tmp_path: Path) -> None:
         for key, value in os.environ.items()
         if key not in {"TRINITY_NATIVE_EXEC", "TRINITY_REQUIRE_NATIVE"}
     }
+    eval_storage = tmp_path / "eval_storage"
+    eval_storage.mkdir(parents=True, exist_ok=True)
     completed = subprocess.run(
         [sys.executable, str(REPO_ROOT / "tools" / "eval" / "run.py")],
         capture_output=True,
         text=True,
         cwd=REPO_ROOT,
         timeout=600,
-        env={**env, "PYTHONIOENCODING": "utf-8"},
+        env={
+            **env,
+            "PYTHONIOENCODING": "utf-8",
+            "EVAL_RESULTS_PATH": str(tmp_path / "results.json"),
+            "TRINITY_STORAGE_ROOT": str(eval_storage),
+            "TRINITY_DB_PATH": str(eval_storage / "trinity.db"),
+        },
     )
     # Eval runner exit code reflects verdict counts; returncode==0 means
     # no FAIL verdicts (SKIP is honest non-coverage, not failure). The

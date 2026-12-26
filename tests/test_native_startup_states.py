@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 
 import pytest
-from fastapi.testclient import TestClient
 
 from src.core.errors import EngineExecutionError
 from src.engines import native_bridge as nb
@@ -25,7 +24,6 @@ from src.engines.native_bridge import (
     probe_native,
 )
 from src.engines.registry import bootstrap_engines, registry
-from src.main import app
 
 
 class _Proc:
@@ -46,14 +44,6 @@ def _clean_status():
     nb.reset_native_status()
     yield
     nb.reset_native_status()
-
-
-@pytest.fixture
-def restore_registry():
-    saved = dict(registry._engines)
-    yield
-    registry._engines.clear()
-    registry._engines.update(saved)
 
 
 def test_missing_when_env_is_unset(monkeypatch):
@@ -133,7 +123,7 @@ def test_status_is_cached_per_executable(tmp_path, monkeypatch):
 
 
 def test_registry_registers_broken_engines_not_fallbacks(
-    monkeypatch, restore_registry
+    monkeypatch, reset_registry
 ):
     broken = NativeStatus(NATIVE_BROKEN, "C:/q/Trinity.exe", "startup probe exited 1")
     monkeypatch.setattr(nb, "native_status", lambda refresh=False: broken)
@@ -154,7 +144,7 @@ def test_registry_registers_broken_engines_not_fallbacks(
     assert isinstance(registry.get("vision"), NativeBrokenEngine)
 
 
-def test_registry_uses_fallbacks_when_missing(monkeypatch, restore_registry):
+def test_registry_uses_fallbacks_when_missing(monkeypatch, reset_registry):
     missing = NativeStatus(NATIVE_MISSING, None, "unset")
     monkeypatch.setattr(nb, "native_status", lambda refresh=False: missing)
 
@@ -166,7 +156,7 @@ def test_registry_uses_fallbacks_when_missing(monkeypatch, restore_registry):
     assert not isinstance(registry.get("pcb"), NativeBrokenEngine)
 
 
-def test_registry_uses_bridge_when_ok(monkeypatch, restore_registry):
+def test_registry_uses_bridge_when_ok(monkeypatch, reset_registry):
     ok = NativeStatus(NATIVE_OK, "C:/q/Trinity.exe", "ping answered")
     monkeypatch.setattr(nb, "native_status", lambda refresh=False: ok)
 
@@ -176,11 +166,8 @@ def test_registry_uses_bridge_when_ok(monkeypatch, restore_registry):
     assert registry.get("pcb").describe()["status"] == "bridged"
 
 
-def test_health_reports_native_state(monkeypatch):
-    monkeypatch.delenv(nb.EXEC_ENV_VAR, raising=False)
-    nb.reset_native_status()
-    with TestClient(app) as client:
-        body = client.get("/api/health").json()
+def test_health_reports_native_state(test_client):
+    body = test_client.get("/api/health").json()
     assert body["status"] == "ok"
     assert body["native"]["state"] in {NATIVE_OK, NATIVE_MISSING, NATIVE_BROKEN}
     assert set(body["native"]) == {"state", "exe", "detail"}

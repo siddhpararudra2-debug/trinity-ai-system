@@ -9,21 +9,13 @@ a confusing failure deep inside the native process.
 from __future__ import annotations
 
 import pytest
-from fastapi.testclient import TestClient
 
-from src.core.config import settings
-from src.main import app
+import src.core.config as config_module
 from tests.pnggen import png_bytes as _png_bytes
 
 
-@pytest.fixture
-def client():
-    with TestClient(app) as c:
-        yield c
-
-
-def test_upload_returns_a_checksummed_artifact(client):
-    response = client.post(
+def test_upload_returns_a_checksummed_artifact(test_client):
+    response = test_client.post(
         "/api/uploads", files={"file": ("board.png", _png_bytes(), "image/png")}
     )
     assert response.status_code == 200, response.text
@@ -35,13 +27,13 @@ def test_upload_returns_a_checksummed_artifact(client):
     assert ref["artifact_id"]
 
     # The stored file must actually be readable back through the artifact route.
-    download = client.get(f"/api/artifacts/{ref['artifact_id']}")
+    download = test_client.get(f"/api/artifacts/{ref['artifact_id']}")
     assert download.status_code == 200
     assert download.content.startswith(b"\x89PNG")
 
 
-def test_upload_rejects_a_non_image_extension(client):
-    response = client.post(
+def test_upload_rejects_a_non_image_extension(test_client):
+    response = test_client.post(
         "/api/uploads", files={"file": ("payload.exe", b"MZ\x90", "application/octet-stream")}
     )
     assert response.status_code == 422
@@ -50,29 +42,29 @@ def test_upload_rejects_a_non_image_extension(client):
     assert "png" in error["details"]["supported"]
 
 
-def test_upload_rejects_an_empty_file(client):
-    response = client.post("/api/uploads", files={"file": ("empty.png", b"", "image/png")})
+def test_upload_rejects_an_empty_file(test_client):
+    response = test_client.post("/api/uploads", files={"file": ("empty.png", b"", "image/png")})
     assert response.status_code == 422
     assert "empty" in response.json()["errors"][0]["message"].lower()
 
 
-def test_upload_rejects_a_file_over_the_limit(client):
-    oversized = b"\x89PNG\r\n\x1a\n" + b"\x00" * (settings.max_upload_bytes + 1024)
-    response = client.post(
+def test_upload_rejects_a_file_over_the_limit(test_client):
+    oversized = b"\x89PNG\r\n\x1a\n" + b"\x00" * (config_module.settings.max_upload_bytes + 1024)
+    response = test_client.post(
         "/api/uploads", files={"file": ("huge.png", oversized, "image/png")}
     )
     assert response.status_code == 422
     assert "limit" in response.json()["errors"][0]["message"].lower()
 
 
-def test_upload_does_not_trust_the_client_filename(client):
+def test_upload_does_not_trust_the_client_filename(test_client, tmp_storage):
     """A traversal attempt must not escape artifact storage.
 
     Stronger than merely surviving: the client filename is discarded
     entirely and the stored name is generated server-side, so there is no
     path for a crafted name to influence at all.
     """
-    response = client.post(
+    response = test_client.post(
         "/api/uploads",
         files={"file": ("../../escape.png", _png_bytes(), "image/png")},
     )
@@ -81,11 +73,11 @@ def test_upload_does_not_trust_the_client_filename(client):
     assert ".." not in stored
     assert "escape" not in stored
     assert stored.endswith("upload.png")
-    assert str(settings.artifacts_dir) in stored
+    assert str(tmp_storage / "artifacts") in stored
 
 
-def test_upload_route_is_documented(client):
-    spec = client.get("/openapi.json").json()
+def test_upload_route_is_documented(test_client):
+    spec = test_client.get("/openapi.json").json()
     assert "post" in spec["paths"].get("/api/uploads", {})
 
 
@@ -136,8 +128,8 @@ ATTACHMENT_EXTENSIONS = [
 
 
 @pytest.mark.parametrize("extension", ATTACHMENT_EXTENSIONS)
-def test_attachment_accepts_every_extension_the_chat_ui_offers(client, extension):
-    response = client.post(
+def test_attachment_accepts_every_extension_the_chat_ui_offers(test_client, extension):
+    response = test_client.post(
         "/api/uploads/attachments",
         files={"file": (f"design.{extension}", b"attachment-bytes", "application/octet-stream")},
     )
@@ -148,8 +140,8 @@ def test_attachment_accepts_every_extension_the_chat_ui_offers(client, extension
     assert len(ref["checksum"]) == 64
 
 
-def test_attachment_rejects_an_unknown_extension(client):
-    response = client.post(
+def test_attachment_rejects_an_unknown_extension(test_client):
+    response = test_client.post(
         "/api/uploads/attachments",
         files={"file": ("payload.exe", b"MZ\x90", "application/octet-stream")},
     )
@@ -159,17 +151,17 @@ def test_attachment_rejects_an_unknown_extension(client):
     assert "step" in error["details"]["supported"]
 
 
-def test_attachment_rejects_an_empty_file(client):
-    response = client.post(
+def test_attachment_rejects_an_empty_file(test_client):
+    response = test_client.post(
         "/api/uploads/attachments", files={"file": ("empty.step", b"", "application/octet-stream")}
     )
     assert response.status_code == 422
     assert "empty" in response.json()["errors"][0]["message"].lower()
 
 
-def test_attachment_rejects_a_file_over_the_limit(client):
-    oversized = b"x" * (settings.max_upload_bytes + 1024)
-    response = client.post(
+def test_attachment_rejects_a_file_over_the_limit(test_client):
+    oversized = b"x" * (config_module.settings.max_upload_bytes + 1024)
+    response = test_client.post(
         "/api/uploads/attachments",
         files={"file": ("huge.step", oversized, "application/octet-stream")},
     )
@@ -177,6 +169,6 @@ def test_attachment_rejects_a_file_over_the_limit(client):
     assert "limit" in response.json()["errors"][0]["message"].lower()
 
 
-def test_attachment_route_is_documented(client):
-    spec = client.get("/openapi.json").json()
+def test_attachment_route_is_documented(test_client):
+    spec = test_client.get("/openapi.json").json()
     assert "post" in spec["paths"].get("/api/uploads/attachments", {})
