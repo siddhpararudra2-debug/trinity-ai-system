@@ -95,7 +95,7 @@ Key groups:
 - Rule-based patches exist for implemented check IDs: **C02, C03, C04, C08, C09, C10, C11** (`src/engines/crosscheck/fix.py`). Each patch is recomputed from the live record and validated through `DesignRecord.from_dict`; stale patches are refused.
 - Apply flow: snapshot (reason `fix:attempt-N`) -> apply -> save -> re-run report. Response includes before/after status and fail/warn counts, a diff, `made_worse`, and a `restore_snapshot_id`. Attempts are capped at 3 (server-side). Unknown snapshot ids return 404.
 - Unfixable checks remain hints (see `FIX_HINTS` in the report). Verdicts are never set by a model; they are computed by the checks.
-- The Report-tab "Explain/Propose fix" UI is **not** shipped in the current frontend; the server-side flow is available via the API and covered by `tests/test_fix_mode.py`.
+- The INSPECT / FIX / EXPLAIN controls ship on `/app/designs/view` (`frontend/components/trinity/FixInspectExplain.tsx`, no separate "Report tab"), backed by the API flow covered in `tests/test_fix_mode.py` and `tests/test_fix_inspect_explain_g22.py`.
 
 ## RAG / embeddings (offline, honest fallbacks)
 

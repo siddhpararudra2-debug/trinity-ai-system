@@ -26,7 +26,7 @@ the items still open before a real production launch.
   **25 PASS / 0 FAIL / 13 SKIP of 38** with the STEP kernel installed;
   **24 PASS / 0 FAIL / 14 SKIP of 38** without it (the CI backend env).
   Every SKIP names why (native binary absent / fixture not in build).
-- **Fix mode + explain (API) verified:** `/api/explain` and `/api/fix/propose|apply|restore` are live (deterministic patches for C02/C03/C04/C08/C09/C10/C11, snapshot+re-inspect, max 3 attempts, stale-patch refusal, 404 on unknown snapshot). The Report-tab Explain/Propose-fix UI is not shipped in the current frontend.
+- **Fix mode + explain (API + UI) verified:** `/api/explain` and `/api/fix/propose|apply|restore` are live (deterministic patches for C02/C03/C04/C08/C09/C10/C11, snapshot+re-inspect, max 3 attempts, stale-patch refusal, 404 on unknown snapshot), and the INSPECT/FIX/EXPLAIN controls ship on `/app/designs/view` (`frontend/components/trinity/FixInspectExplain.tsx`; no separate "Report tab").
 - **RAG/embeddings (fallback path) verified:** offline embeddings with explicit `mode` (`embedding`/`hash`/`keyword`), source/page chunks, `SCORE_THRESHOLD` -> "not found" (no nearest-junk), and model-mismatch refusal. Semantic paraphrase quality is unverified on this machine because the local model is not installed (paraphrase tests skip; fallback tests pass).
 - **`.env.dummy` drives behaviour with zero code edits** — auth toggle,
   plans, GST rates, trust-page copy, feedback endpoint, eval paths, part

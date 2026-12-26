@@ -8,7 +8,8 @@ beyond CAD). Since then: M19–M29 (design record, cross-checks,
 verified report, data layer), M30–M33 (accounts, trust, billing,
 limits), Stage 14 A1–A7 / B1–B3, and Stage 15 items 1–2 (real PCB and
 firmware Python fallbacks) are complete. Stage 15 fix mode and offline
-embeddings are landed (API/tests; Report-tab fix UI not shipped;
+embeddings are landed (API/tests + INSPECT/FIX/EXPLAIN controls shipped on
+`/designs/view` via `FixInspectExplain.tsx`, no separate Report tab;
 local-model paraphrase unverified where model files are absent). Open:
 M34 (partial), M35, and production hosting follow-ups (TLS/reverse
 proxy). The complete,

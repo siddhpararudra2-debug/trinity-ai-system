@@ -1113,10 +1113,10 @@ LLM transport tests are permanently skipped by decision â€” no API keys.
 
 **A6 Router** `[done]` One `ModelClient` interface over the existing clients. Model per task from config, fallback order, timeout, and a log of which model answered (no design content). The rule-based router stays first; tests assert zero model calls on matched requests, and cover timeout, error and fallback with fake clients.
 
-**A7 Explain and Fix** `[done]` API endpoints for report explanation and record patching (the "Explain" / "Propose fix" UI buttons described in the plan are **not in the current frontend**). `/api/explain` validates every cited check id exists; `/api/fix` takes a FAILED record, saves a snapshot, generates patch suggestions with hints, shows before/after diff, re-runs inspect (max 3 attempts). All 723 tests / 26 skipped green.
+**A7 Explain and Fix** `[done]` API endpoints for report explanation and record patching; INSPECT/FIX/EXPLAIN UI controls ship on `/designs/view` (`frontend/components/trinity/FixInspectExplain.tsx`, G22 DONE — no separate "Report tab"). `/api/explain` validates every cited check id exists; `/api/fix` takes a FAILED record, saves a snapshot, generates patch suggestions with hints, shows before/after diff, re-runs inspect (max 3 attempts). All 723 tests / 26 skipped green.
 - **Explain:** read-only. Every claim cites a check id or record field from the report. Test that each cited id exists.
 - **Fix:** takes a FAILED report and returns a record patch. The server validates the patch with the normal loaders and shows a diff. Only after the user confirms does it save (a snapshot is made first), re-run Inspect, and show before and after. If a new FAIL appears, offer a one-click restore. Max 3 attempts. Tests: good patch, invalid patch refused, patch that makes things worse.
-- **UI:** "Explain" and "Propose fix" buttons on the Report tab â€” **not shipped**; only the API endpoints exist in this build.
+- **UI:** INSPECT/FIX/EXPLAIN controls ship on `/designs/view` (`FixInspectExplain.tsx`, G22 DONE; no separate Report tab) backed by the API endpoints above.
 
 **B1 Native engine audit** [done] Tested 6 native engines (PCB, firmware, research, simulation, robotics all pass on Windows; vision needs image path). Hosted decision: Windows-supported; Linux compatibility confirmed (pure Python/numPy, no OS deps).
 
@@ -1303,10 +1303,10 @@ One concern per commit. Tick `work.md`, log in `opencodeworks.md`.
   incremented (so a 4th attempt was never refused â€” now parses the trailing
   integer and returns 409), and an unknown snapshot id raised an unhandled
   500 (now a clean 404). Max 3 attempts counted server-side; unfixable
-  checks stay hints; `LLM-LINK:` seam documented. Not built: the
-  `projects/view` Report-tab buttons/diff UI â€” the server report page
-  remains an HTML export; the flow is verified through the API and an e2e
-  test. Proof: new `tests/test_fix_mode.py` 10 tests (proposeâ†’apply
+  checks stay hints; `LLM-LINK:` seam documented. Note at Stage 15 close: the
+  `projects/view` Report-tab buttons/diff UI were not built then (superseded
+  in G22: INSPECT/FIX/EXPLAIN controls now ship on `/designs/view` via
+  `FixInspectExplain.tsx`, with no separate "Report tab"). Proof: new `tests/test_fix_mode.py` 10 tests (proposeâ†’apply
   FAILEDâ†’VERIFIED, invalid patch 400, restore, 4th attempt 409, unfixable
   hint, full e2e on seeded `break_c03_unknown_pin`); full suite green,
   `ruff check src tests` clean.

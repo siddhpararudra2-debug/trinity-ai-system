@@ -60,7 +60,7 @@ Trinity is a local-first, deterministic hardware-design system. The core rule is
 
 ## Frontend
 
-Next.js (static-export capable) in `frontend/`: workspace, projects (artifacts/jobs), chat, login, trust/about/contact/services/systems/team. The UI consumes the same-origin `/api`. Design-record fix/explain is exposed via API (no dedicated report/fix UI shipped).
+Next.js (static-export capable) in `frontend/`: workspace, projects (artifacts/jobs), design records (`/designs/view` with INSPECT/FIX/EXPLAIN controls via `FixInspectExplain.tsx`, no separate Report tab), parts/fabs (`/parts-and-fabs`), chat, login, trust/about/contact/services/systems/team. The UI consumes the same-origin `/api`.
 
 ## Verification
 
