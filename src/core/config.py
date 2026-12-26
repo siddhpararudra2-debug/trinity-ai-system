@@ -27,7 +27,17 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # environment already sets, so a production deployment keeps precedence
 # over the dummy file, and a packaged install without the file simply
 # runs on its real environment.
-load_dotenv(str(REPO_ROOT / ".env.dummy"))
+# QA-001.2: never silently inherit dummy credentials in a real production
+# deployment. When the actual environment already declares
+# TRINITY_ENV=production, .env.dummy is loaded only on explicit opt-in
+# (TRINITY_LOAD_DUMMY_ENV=1); real environment variables always win.
+# The default (unset/development) still loads .env.dummy so the zero-setup
+# dev workflow and the test suite behave as before.
+_EXPLICIT_ENV = os.getenv("TRINITY_ENV", "").strip().lower()
+_DUMMY_OPT_IN = os.getenv("TRINITY_LOAD_DUMMY_ENV", "").strip().lower() in ("1", "true", "yes")
+DUMMY_ENV_LOADED = _EXPLICIT_ENV != "production" or _DUMMY_OPT_IN
+if DUMMY_ENV_LOADED:
+    load_dotenv(str(REPO_ROOT / ".env.dummy"))
 
 STORAGE_ROOT = Path(os.getenv("TRINITY_STORAGE_ROOT", str(REPO_ROOT / "data")))
 DB_PATH = Path(os.getenv("TRINITY_DB_PATH", str(STORAGE_ROOT / "trinity.db")))
@@ -42,6 +52,62 @@ CORS_ORIGINS: tuple[str, ...] = tuple(
 # --- Authentication (Item 9) ---
 AUTH_ENABLED = os.getenv("TRINITY_AUTH_ENABLED", "false").lower() == "true"
 JWT_SECRET = os.getenv("TRINITY_JWT_SECRET", "")
+TRINITY_SECRET_KEY = os.getenv("TRINITY_SECRET_KEY", "")
+
+# Known placeholder values shipped in .env.dummy. A production deployment
+# still carrying any of these (or an empty/short secret) must fail fast at
+# startup instead of signing tokens / verifying webhooks with public values.
+KNOWN_DUMMY_SECRETS: frozenset[str] = frozenset(
+    {
+        "jwt-dummy-secret-key-minimum-32-chars",
+        "rzp_test_secret_dummy",
+        "whsec_dummy",
+        "change-this-to-a-secure-random-value",
+        "dummy",
+    }
+)
+
+
+def validate_production_secrets(
+    environment: str | None = None,
+    *,
+    jwt_secret: str | None = None,
+    razorpay_key_secret: str | None = None,
+    razorpay_webhook_secret: str | None = None,
+    trinity_secret_key: str | None = None,
+) -> None:
+    """Fail fast when TRINITY_ENV=production and a required secret is
+    missing or still a known dummy placeholder (QA-001.1).
+
+    Raises ValueError listing every offending variable. No-op outside
+    production, so local development and tests are unaffected. Parameters
+    default to the import-time config values and exist for testing.
+    """
+    env = (ENVIRONMENT if environment is None else environment).strip().lower()
+    if env != "production":
+        return
+    candidates = {
+        "TRINITY_JWT_SECRET": JWT_SECRET if jwt_secret is None else jwt_secret,
+        "RAZORPAY_KEY_SECRET": RAZORPAY_KEY_SECRET if razorpay_key_secret is None else razorpay_key_secret,
+        "RAZORPAY_WEBHOOK_SECRET": RAZORPAY_WEBHOOK_SECRET if razorpay_webhook_secret is None else razorpay_webhook_secret,
+        "TRINITY_SECRET_KEY": TRINITY_SECRET_KEY if trinity_secret_key is None else trinity_secret_key,
+    }
+    offending = [
+        name
+        for name, value in candidates.items()
+        if not value or value in KNOWN_DUMMY_SECRETS
+    ]
+    # A JWT secret shorter than 32 chars is not a real secret either.
+    jwt_value = candidates["TRINITY_JWT_SECRET"]
+    if jwt_value and len(jwt_value) < 32 and "TRINITY_JWT_SECRET" not in offending:
+        offending.append("TRINITY_JWT_SECRET")
+    if offending:
+        raise ValueError(
+            "Refusing to start in production with missing or dummy secrets: "
+            + ", ".join(sorted(offending))
+            + ". Set real values (e.g. `openssl rand -base64 32` for "
+            "TRINITY_JWT_SECRET / TRINITY_SECRET_KEY) in the environment."
+        )
 SESSION_TIMEOUT_MINUTES = int(
     os.getenv("TRINITY_SESSION_TIMEOUT_MINUTES", "43200")
 )

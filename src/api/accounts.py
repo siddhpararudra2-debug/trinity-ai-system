@@ -37,7 +37,9 @@ from fastapi import APIRouter, Depends, Header
 
 from src.core.config import (
     AUTH_ENABLED,
+    ENVIRONMENT,
     JWT_SECRET,
+    KNOWN_DUMMY_SECRETS,
     LOGIN_LOCKOUT_MINUTES,
     LOGIN_MAX_FAILURES,
     PASSWORD_MIN_LENGTH,
@@ -85,6 +87,16 @@ _FALLBACK_SECRET = secrets.token_hex(32)
 
 
 def _secret() -> str:
+    # Production must never silently sign with the per-process fallback or a
+    # known dummy value (QA-001); startup validation normally catches this
+    # first, this guard covers embedding without the lifespan.
+    if ENVIRONMENT.strip().lower() == "production" and (
+        not JWT_SECRET or JWT_SECRET in KNOWN_DUMMY_SECRETS
+    ):
+        raise RuntimeError(
+            "TRINITY_JWT_SECRET is missing or a dummy value in production; "
+            "set a real secret (openssl rand -base64 32)"
+        )
     return JWT_SECRET or _FALLBACK_SECRET
 
 

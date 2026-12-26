@@ -11,7 +11,12 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src.api.routes import router
-from src.core.config import ensure_storage_layout, resolve_cors_origins, settings
+from src.core.config import (
+    ensure_storage_layout,
+    resolve_cors_origins,
+    settings,
+    validate_production_secrets,
+)
 from src.core.data_schema import apply_data_schema
 from src.core.errors import TrinityError
 from src.core.logging_config import configure_logging, get_logger
@@ -24,6 +29,8 @@ log = get_logger("main")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # QA-001.1: fail fast in production on missing/dummy secrets (no-op in dev).
+    validate_production_secrets()
     ensure_storage_layout()
     # M17: refuse a storage root written by a newer Trinity before the
     # database is touched; migration 0 -> 1 then applies the v1 schema.
