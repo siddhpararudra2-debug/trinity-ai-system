@@ -67,6 +67,9 @@ def extract_first_json_object(text: str) -> str | None:
     return None
 
 
+_first_json_object = extract_first_json_object
+
+
 def _parse_action(reply: str) -> dict[str, Any]:
     if reply is None:
         raise ValueError("model returned nothing")

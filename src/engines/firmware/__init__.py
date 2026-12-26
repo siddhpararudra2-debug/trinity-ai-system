@@ -133,6 +133,9 @@ def pio_value(value: Any, name: str) -> str:
         )
     return candidate
 
+
+_pio_value = pio_value
+
 #: The fallback MCU pin database. Pin name lists, input-only pins, and
 #: peripheral instance counts are datasheet-level facts sufficient to
 #: catch configuration errors; the full alternate-function matrix stays

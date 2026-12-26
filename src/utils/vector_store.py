@@ -49,6 +49,9 @@ def fnv1a(token: str) -> int:
     return value
 
 
+_fnv1a = fnv1a
+
+
 def _tokenize(text: str) -> list[str]:
     """Whole words plus 3-grams of longer words, lowercased."""
     grams: list[str] = []
