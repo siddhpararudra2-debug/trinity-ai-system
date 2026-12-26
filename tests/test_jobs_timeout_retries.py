@@ -149,11 +149,19 @@ def test_process_isolated_slow_job_terminates_child_and_recovers(
 ) -> None:
     before_orphans = manager_module.get_worker_thread_stats()["total_orphaned_threads"]
     engine = SlowProcessEngine()
-    jobs = _manager(monkeypatch, engine, retries=0, timeout=1)
+    warmup_jobs = _manager(monkeypatch, engine, retries=0, timeout=10)
+    warmup_done = tmp_path / "warmup.done"
     pid_file = tmp_path / "worker.pid"
     done_file = tmp_path / "worker.done"
 
     try:
+        # Warm once so worker imports SlowProcessEngine before the 1s kill test.
+        warmup = warmup_jobs.run_sync(
+            engine.name, "work", {"done_file": str(warmup_done), "sleep_s": 0.0}
+        )
+        assert warmup["success"] is True
+
+        jobs = _manager(monkeypatch, engine, retries=0, timeout=1)
         started = time.monotonic()
         response = jobs.run_sync(
             engine.name,
@@ -180,8 +188,9 @@ def test_process_isolated_slow_job_terminates_child_and_recovers(
         )
 
         # Next call respawns a clean worker and completes cleanly.
+        monkeypatch.setattr(manager_module, "SAFE_EXECUTION_TIMEOUT_SECONDS", 10)
         done_ok = tmp_path / "recovered.done"
-        ok = jobs.run_sync(
+        ok = warmup_jobs.run_sync(
             engine.name,
             "work",
             {"done_file": str(done_ok), "sleep_s": 0.0},
@@ -222,6 +231,7 @@ def test_builtin_engine_executes_via_process_worker_when_safe_execution_enabled(
 
     engine = MathEngine()
     jobs = _manager(monkeypatch, engine, retries=0, timeout=10)
+    monkeypatch.setattr(jobs, "_isolate_processes", True)
     try:
         resp = jobs.run_sync("math", "evaluate", {"expression": "6 * 7"})
         assert resp["success"] is True, resp

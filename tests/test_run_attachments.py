@@ -472,3 +472,40 @@ def test_gerber_only_attachment_used_as_starting_design_routes_to_pcb_parse(clie
     assert [step["engine"] for step in body["steps"]] == ["pcb"]
     assert body["steps"][0]["result"]["layer"] == "Edge.Cuts"
     assert "Gerber/drill set" in body["answer"]
+
+
+def test_attachment_and_literature_calls_record_tracked_job_rows(
+    client, monkeypatch
+):
+    from src.jobs.manager import job_manager
+
+    txt_aid = _upload(client, "spec.txt", b"Board uses 24V rail.", "text/plain")["artifact_id"]
+    pcb_aid = _upload(client, "board.kicad_pcb", _kicad_bytes(), "application/octet-stream")["artifact_id"]
+    pdf_aid = _upload(client, "spec.pdf", b"%PDF-1.4\n%fake\n", "application/pdf")["artifact_id"]
+
+    res_ok = _run(client, [txt_aid, pcb_aid])
+    assert res_ok["success"] is True
+
+    res_pdf = _run(client, [pdf_aid])
+    assert res_pdf["success"] is False
+
+    recent = {(job.engine, job.operation) for job in job_manager.list_recent(limit=20)}
+    assert ("literature", "ingest") in recent
+    assert ("pcb", "parse") in recent
+    assert ("vision", "document_parse") in recent
+
+    # Registry-selected engine is respected when it advertises the parse op.
+    called: list[str] = []
+
+    class CustomPcbEngine(type(registry_module.registry.get("pcb"))):
+        def execute(self, operation: str, parameters: dict):
+            called.append(operation)
+            return super().execute(operation, parameters)
+
+    monkeypatch.setattr(
+        registry_module.registry,
+        "_engines",
+        {**registry_module.registry._engines, "pcb": CustomPcbEngine()},
+    )
+    _run(client, [pcb_aid])
+    assert called == ["parse"]
