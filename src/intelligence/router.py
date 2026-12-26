@@ -400,6 +400,34 @@ _PCB_PARTS: dict[str, tuple[str, ...]] = {
     "led": ("led",),
 }
 _PCB_RE = re.compile(r"\b(?:pcb|printed circuit board|circuit board|board layout)\b", re.IGNORECASE)
+_PCB_DIM_PAIR_RE = re.compile(
+    r"(?<![a-z0-9.])(\d+(?:\.\d+)?)\s*(mm|cm|inches|inch|m)?\s*[x×*]\s*"
+    r"(\d+(?:\.\d+)?)\s*(mm|cm|inches|inch|m)?(?![a-z0-9_Ωµμ])",
+    re.IGNORECASE,
+)
+_PCB_DIM_UNIT_RE = re.compile(
+    r"(?<![a-z0-9.])(\d+(?:\.\d+)?)\s*(mm|cm|inches|inch)\b(?![a-z0-9_Ωµμ])",
+    re.IGNORECASE,
+)
+_PCB_NON_LENGTH_AFTER_RE = re.compile(
+    r"^\s*(?:ghz|mhz|khz|hz|mv|uv|kv|v|ma|ua|ka|a|mw|kw|w|k?ohm|mohm|Ω|uf|nf|pf|f|uh|mh|h|pins?|headers?|channels?|layers?|bits?|bytes?|kb|mb|gb|kbps|mbps|deg|°|ms|us|s)\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_pcb_dimensions(text: str) -> list[float]:
+    """Extract board dimensions from W×H pairs or explicit length units only."""
+    for match in _PCB_DIM_PAIR_RE.finditer(text):
+        v1, u1, v2, u2 = match.groups()
+        if not u1 and not u2 and _PCB_NON_LENGTH_AFTER_RE.match(text[match.end() :]):
+            continue
+        fallback = (u2 or u1 or "mm").lower()
+        return [
+            _to_mm(float(v1), u1, fallback),
+            _to_mm(float(v2), u2, fallback),
+        ]
+    dims = _PCB_DIM_UNIT_RE.findall(text)
+    return [_to_mm(float(v), u, "mm") for v, u in dims[:2]]
 
 
 def _extract_pcb_generate(text: str) -> dict | None:
@@ -414,10 +442,7 @@ def _extract_pcb_generate(text: str) -> dict | None:
     if not components:
         return None
     parameters: dict[str, Any] = {"components": components}
-    dims = re.findall(
-        r"(?<![a-z0-9.])(\d+(?:\.\d+)?)\s*(mm|cm|inch|inches)?", text, re.IGNORECASE
-    )
-    values = [_to_mm(float(v), u, "mm") for v, u in dims]
+    values = _extract_pcb_dimensions(text)
     for key, value in zip(("width_mm", "height_mm"), values, strict=False):
         parameters.setdefault(key, value)
     return {
