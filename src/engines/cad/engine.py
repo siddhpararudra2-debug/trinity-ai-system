@@ -215,7 +215,7 @@ class CADEngine(BaseEngine):
                 "Generated geometry failed validation", details={"checks": checks}
             )
         report, text, counts = build_drawing_document(mesh, views)
-        work_dir = Path(tempfile.mkdtemp(prefix="trinity_cad_"))
+        work_dir = self._work_dir(parameters.get("scratch_dir"))
         base_name = f"{part.filename_stem(ir)}_drawing_{uuid.uuid4().hex[:8]}"
         dxf_path = work_dir / f"{base_name}.dxf"
         dxf_path.write_text(text, encoding="utf-8")
@@ -274,7 +274,7 @@ class CADEngine(BaseEngine):
         outputs: list[str] = parameters.get("outputs", parameters.get("formats")) or list(
             DEFAULT_OUTPUTS
         )
-        work_dir = Path(tempfile.mkdtemp(prefix="trinity_cad_"))
+        work_dir = self._work_dir(parameters.get("scratch_dir"))
         base_name = f"{part.filename_stem(ir)}_{uuid.uuid4().hex[:8]}"
         written, step_stats = self.export(mesh, outputs, work_dir, base_name, ir)
         result: dict[str, Any] = {
@@ -310,7 +310,7 @@ class CADEngine(BaseEngine):
                 "Generated geometry failed validation", details={"checks": checks}
             )
 
-        work_dir = Path(tempfile.mkdtemp(prefix="trinity_cad_"))
+        work_dir = self._work_dir(parameters.get("scratch_dir"))
         base_name = f"{part.filename_stem(ir)}_{uuid.uuid4().hex[:8]}"
 
         written, step_stats = self.export(mesh, outputs, work_dir, base_name, ir)
@@ -333,6 +333,15 @@ class CADEngine(BaseEngine):
             pending_artifacts=[(str(p), t) for p, t in written],
             validation=ValidationResult(status="VALIDATED", checks=checks),
         )
+
+    @staticmethod
+    def _work_dir(requested_dir: Any) -> Path:
+        """Return a caller-supplied scratch directory or allocate a fresh temp dir."""
+        if isinstance(requested_dir, (str, Path)) and str(requested_dir).strip():
+            work_dir = Path(requested_dir)
+            work_dir.mkdir(parents=True, exist_ok=True)
+            return work_dir
+        return Path(tempfile.mkdtemp(prefix="trinity_cad_"))
 
     @staticmethod
     def _report_unavailable(

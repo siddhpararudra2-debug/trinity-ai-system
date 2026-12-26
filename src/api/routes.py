@@ -5,6 +5,7 @@ import json
 import math
 import re
 import shutil
+import tempfile
 import urllib.error
 import urllib.request
 import uuid
@@ -827,26 +828,41 @@ async def export_step(body: dict[str, Any]) -> StreamingResponse:
 
     from src.engines.cad.engine import CADEngine
 
-    result = CADEngine().execute_export(
-        {
-            "type": body.get("type", "quadcopter_frame"),
-            "parameters": body.get("parameters", {}) or {},
-            "outputs": ["step"],
-        }
-    )
-    step_path: Path | None = None
-    for temp_path, artifact_type in result.pending_artifacts:
-        if artifact_type == "step":
-            step_path = Path(temp_path)
-            break
-    if step_path is None or not step_path.is_file():
-        raise HTTPException(status_code=503, detail="unavailable without CAD kernel")
-
-    scratch_dir = step_path.parent
+    settings.temp_dir.mkdir(parents=True, exist_ok=True)
+    scratch_dir = Path(tempfile.mkdtemp(prefix="step_export_", dir=settings.temp_dir))
+    resolved_scratch = scratch_dir.resolve()
     try:
-        payload = step_path.read_bytes()
+        result = CADEngine().execute_export(
+            {
+                "type": body.get("type", "quadcopter_frame"),
+                "parameters": body.get("parameters", {}) or {},
+                "outputs": ["step"],
+                "scratch_dir": str(scratch_dir),
+            }
+        )
+        step_path: Path | None = None
+        for temp_path, artifact_type in result.pending_artifacts:
+            if artifact_type == "step":
+                step_path = Path(temp_path)
+                break
+        if step_path is None:
+            raise HTTPException(status_code=503, detail="unavailable without CAD kernel")
+        try:
+            resolved_step = step_path.resolve()
+        except OSError as exc:
+            raise HTTPException(
+                status_code=500, detail="Invalid STEP export artifact path"
+            ) from exc
+        if not resolved_step.is_relative_to(resolved_scratch):
+            raise HTTPException(
+                status_code=500,
+                detail="Exported STEP artifact resolved outside dedicated scratch directory",
+            )
+        if not resolved_step.is_file():
+            raise HTTPException(status_code=503, detail="unavailable without CAD kernel")
+        payload = resolved_step.read_bytes()
     finally:
-        shutil.rmtree(scratch_dir, ignore_errors=True)
+        shutil.rmtree(resolved_scratch, ignore_errors=True)
     return StreamingResponse(
         iter([payload]),
         media_type="model/step",
