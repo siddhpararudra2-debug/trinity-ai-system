@@ -70,7 +70,7 @@ pytest tests/test_native_gerber.py -q  # real native Gerber export + pcb-tools +
 
 ## API
 
-75 routes under `/api` (live router table in `src/api/routes.py`; the advertised reference paths are pinned by `tests/test_route_table.py`). Full reference: [docs/API.md](docs/API.md).
+92 routes under `/api` (live router table in `src/api/routes.py`; the advertised reference paths are pinned by `tests/test_route_table.py`). Full reference: [docs/API.md](docs/API.md).
 
 Key groups:
 - Health/auth: `GET /api/health`, `POST /api/login`
