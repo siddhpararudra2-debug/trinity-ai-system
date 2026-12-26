@@ -5,23 +5,25 @@ M25 backend gaps (2–3 days). [x] DONE
 - `POST /api/projects/{id}/bom/rebuild` — rebuild BOM from PCB design fragment via save_record
 - `POST /api/projects/from-design` — build a new design record from a request body via DesignRecord.from_dict(). **Not registered in the current build**: the dangling decorator was removed (see `tests/test_route_table.py`); use `POST /api/projects/from-reference/{design_id}` or `PUT /api/projects/{id}`.
 
-M26 projects UI (1–1.5 wks) [x] DONE (API; UI pages not present)
+M26 projects UI (1–1.5 wks) [x] DONE (API + UI pages shipped)
 - The record/report/BOM/history behaviour is implemented in the API
   (`/api/projects`, `/report`, `/inspect`, snapshots, BOM routes) and
   covered by tests.
-- The `/designs` and `/designs/view` pages described in the original
-  plan are **not in the current frontend**; `/projects` is the
-  artifacts & jobs view. Design records are API-only today.
+- The `/designs/view` page **is in the current frontend**
+  (`frontend/app/designs/view/page.tsx`, G21 DONE in `GAPS.md`);
+  `/projects` is the artifacts & jobs view. Design records are viewable
+  in the UI as well as via the API.
 - Done when: create, break, fix, VERIFIED, restore, download BOM — the
-  API paths are all exercised; the UI portion remains open.
+  API paths are all exercised and the UI surface ships at
+  `/designs/view`.
 
 M27 reference library (~1 wk) [x] DONE
 - Audit library.py against convention 9. Fixed tag vocabulary; rank by tag matches, then id; recompute verified on read
 - Grow to ~10 designs (drift test, all-VERIFIED test)
 - Routes: /api/reference, /match?tags=, POST /api/projects/from-reference (copy, never alias), /api/reference/candidates
 - No promote route; CLI tools/reference/review.py
-- UI: start from reference, submit as candidate — **not in the current
-  frontend** (the reference flows are API/CLI only).
+- UI: parts/fabs browsing ships at `/parts-and-fabs`; reference
+  candidate submission remains API/CLI only.
 
 M28 India data (1–2 wks) [x] DONE
 - Fix convention 9: parts get bom_value, bom_package, source (required with a price), price_note (required when null)
@@ -30,9 +32,9 @@ M28 India data (1–2 wks) [x] DONE
 - export_priced_bom_csv() (adds price_inr, price_updated_on)
 - tools/parts/import_prices.py
 - routes /api/parts, /api/fabs, /api/projects/{id}/bom-priced.csv
-- Parts/Fabs data served by the API; the `parts_page.tsx` /
-  `fabs_page.tsx` frontend pages are not present in the current
-  frontend.
+- Parts/Fabs data served by the API and browsable in the UI at the
+  combined `/parts-and-fabs` page (`frontend/app/parts-and-fabs/page.tsx`,
+  G23 DONE); there are no separate `parts_page.tsx` / `fabs_page.tsx` files.
 
 M29 close-out (2–3 days) [x] DONE
 - Eval set to ~38 prompts (growth from 30). Update README, MILESTONES.md, work.md

@@ -10,7 +10,7 @@ Trinity is an AI-assisted hardware design system for embedded systems developmen
 - **Built** (M20–M33 + Stage 14/15 items landed): design record + cross-checks + verified report, data layer + schema migration, projects/snapshots and BOM flows (CSV, priced CSV, XLSX), reference library, India parts catalog, JWT accounts, billing (plans, GST, signed deduped webhooks), trust pages, per-day plans & limits, single/multi-domain router, eval runner with `--require-native` enforcement, and Stage 14's A1–A7 / B1–B3 work (XLSX BOM, enclosure lid, eval fixtures, CAD audit, RAG retrieval, deterministic router, explain/fix, native audit, workers, sandbox). Stage 15 items 1-2 landed real PCB and firmware Python fallbacks; fix mode and offline embeddings are implemented (see below).
 - **Open**: M34 (business basics — the feedback route and analytics flag exist; error reports, events and the feedback CLI are still pending), M35 (launch check), and production hosting follow-ups — TLS certificate provisioning and the reverse proxy itself (see `GO_LIVE.md` -> Hosting).
 - **Migration plan**: [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md) — repo audit plus a reversible, stage-by-stage plan to move the deterministic core to Rust (with Go services, retained C++ GUI/OpenCV, and Python adapters). Plan only; no Rust or Go code has shipped.
-- **UI**: `/` chat UI (standalone interface in `chat-ui/`), `/app` engineering workspace (command bar + live engine consoles), `/app/projects` artifacts & jobs (live catalog), `/app/chat`, `/app/login`, `/app/trust` (plus about/contact/services/systems/team). Design records are API-only; there is no dedicated design-record page in the current frontend.
+- **UI**: `/` chat UI (standalone interface in `chat-ui/`), `/app` engineering workspace (command bar + live engine consoles), `/app/projects` artifacts & jobs (live catalog), `/app/designs/view` design-record page (checks, report, inspect/fix/explain controls), `/app/parts-and-fabs` parts & fabs browser, `/app/chat`, `/app/login`, `/app/trust` (plus about/contact/services/systems/team).
 
 ## Getting started
 
@@ -84,7 +84,7 @@ Key groups:
 ## Design record flow
 
 1. Create a record by copying a reference design (`POST /api/projects/from-reference/{design_id}`) or by saving a full record (`PUT /api/projects/{id}`).
-2. List/get records via `/api/projects` (design records are API-only; the `/projects` UI page is the artifacts & jobs view).
+2. List/get records via `/api/projects` (the design record is also viewable in the UI at `/app/designs/view`; the `/projects` UI page is the artifacts & jobs view).
 3. Inspect and report: `/api/projects/{id}/inspect` (read-only) and `/api/projects/{id}/report` (HTML report; deterministic checks C00–C11 run fresh on every request).
 4. Explain/fix: `GET /api/explain?record_id=...` validates cited check ids; `POST /api/fix/propose/{id}` proposes deterministic patches for a FAILED record; `POST /api/fix/apply/{id}` snapshots, applies, saves, re-inspects and returns before/after + `made_worse` + restore pointer (max 3 attempts, stale/invalid patches refused); `POST /api/fix/restore/{id}?snapshot_id=...` restores a snapshot.
 5. BOM: `/api/projects/{id}/bom.csv`, `/bom-priced.csv`, `/bom.xlsx`; rebuild from PCB via `/api/projects/{id}/bom/rebuild`.
