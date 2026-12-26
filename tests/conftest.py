@@ -3,14 +3,68 @@
 from __future__ import annotations
 
 import dataclasses
+import os
+import shutil
 import sys
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-import src.core.config as config_module
+_SESSION_STORAGE_DIR: Path | None = None
+
+
+def _build_isolated_settings(config_mod, root: Path):
+    db_path = root / "trinity.db"
+    return dataclasses.replace(
+        config_mod.settings,
+        storage_root=root,
+        db_path=db_path,
+        projects_dir=root / "projects",
+        artifacts_dir=root / "artifacts",
+        jobs_dir=root / "jobs",
+        cad_dir=root / "cad",
+        exports_dir=root / "exports",
+        temp_dir=root / "temp",
+        cache_dir=root / "cache",
+        embeddings_dir=root / "embeddings",
+        evaluation_dir=root / "evaluation",
+    )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Isolate storage root and DB path before any test module is collected."""
+    global _SESSION_STORAGE_DIR
+    del config
+    _SESSION_STORAGE_DIR = Path(tempfile.mkdtemp(prefix="trinity_pytest_session_"))
+    db_path = _SESSION_STORAGE_DIR / "trinity.db"
+    os.environ["TRINITY_STORAGE_ROOT"] = str(_SESSION_STORAGE_DIR)
+    os.environ["TRINITY_DB_PATH"] = str(db_path)
+    if "src.core.config" in sys.modules:
+        cfg = sys.modules["src.core.config"]
+        iso = _build_isolated_settings(cfg, _SESSION_STORAGE_DIR)
+        cfg.STORAGE_ROOT = _SESSION_STORAGE_DIR
+        cfg.DB_PATH = db_path
+        cfg.settings = iso
+        for mod in list(sys.modules.values()):
+            if getattr(mod, "__name__", "").startswith("src.") and isinstance(
+                getattr(mod, "settings", None), cfg.Settings
+            ):
+                mod.settings = iso
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    """Remove session-level collection scratch directory on pytest exit."""
+    global _SESSION_STORAGE_DIR
+    del config
+    if _SESSION_STORAGE_DIR is not None:
+        shutil.rmtree(_SESSION_STORAGE_DIR, ignore_errors=True)
+        _SESSION_STORAGE_DIR = None
+
+
+import src.core.config as config_module  # noqa: E402 — env must be isolated before config import
 
 _ISOLATED_ENV_CLEAR: tuple[str, ...] = (
     "TRINITY_DEMO_DATA",
@@ -57,21 +111,8 @@ def tmp_storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
     root = tmp_path / "_trinity_storage"
     root.mkdir(parents=True, exist_ok=True)
-    db_path = root / "trinity.db"
-    isolated_settings = dataclasses.replace(
-        config_module.settings,
-        storage_root=root,
-        db_path=db_path,
-        projects_dir=root / "projects",
-        artifacts_dir=root / "artifacts",
-        jobs_dir=root / "jobs",
-        cad_dir=root / "cad",
-        exports_dir=root / "exports",
-        temp_dir=root / "temp",
-        cache_dir=root / "cache",
-        embeddings_dir=root / "embeddings",
-        evaluation_dir=root / "evaluation",
-    )
+    isolated_settings = _build_isolated_settings(config_module, root)
+    db_path = isolated_settings.db_path
     _patch_settings_across_modules(monkeypatch, isolated_settings)
     monkeypatch.setenv("TRINITY_STORAGE_ROOT", str(root))
     monkeypatch.setenv("TRINITY_DB_PATH", str(db_path))
