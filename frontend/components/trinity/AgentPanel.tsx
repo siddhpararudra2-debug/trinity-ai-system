@@ -65,15 +65,15 @@ export default function AgentPanel() {
 
   return (
     <section
-      className="agent-panel rounded-xl border border-zinc-800 bg-zinc-950/60 p-4"
+      className="agent-panel"
       data-testid="agent-panel"
     >
-      <header className="mb-3 flex items-center justify-between">
-        <h3 className="text-sm font-semibold tracking-wide text-zinc-200">
+      <header className="agent-header">
+        <h3 className="agent-title">
           AGENT WORKBENCH
         </h3>
         <select
-          className="agent-role-select rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-300"
+          className="agent-role-select"
           value={role}
           disabled={busy}
           onChange={(e) => setRole(e.target.value)}
@@ -84,9 +84,9 @@ export default function AgentPanel() {
         </select>
       </header>
 
-      <div className="mb-2 flex gap-2">
+      <div className="agent-controls">
         <textarea
-          className="agent-prompt-input min-h-[64px] flex-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 font-mono text-xs text-zinc-200 placeholder:text-zinc-600"
+          className="agent-prompt-input"
           placeholder="describe the engineering task for the agent…"
           value={prompt}
           disabled={busy}
@@ -94,7 +94,7 @@ export default function AgentPanel() {
         />
         <button
           type="button"
-          className="agent-run-btn rounded border border-sky-500/70 bg-sky-500/10 px-3 py-1 text-xs font-semibold text-sky-300 hover:bg-sky-500/20 disabled:opacity-40"
+          className="agent-run-btn"
           disabled={busy || !prompt.trim()}
           onClick={run}
         >
@@ -103,53 +103,53 @@ export default function AgentPanel() {
       </div>
 
       {status && (
-        <p className="agent-status mb-2 font-mono text-[11px] font-semibold tracking-wider text-zinc-300">
+        <p className="agent-status">
           {status}
         </p>
       )}
 
       {errorNote && (
-        <p className="agent-error mb-2 rounded border border-red-500/50 bg-red-500/10 px-2 py-1 text-[11px] text-red-300">
+        <p className="agent-error">
           {errorNote}
         </p>
       )}
 
       {refusedNoModel && firstError && (
-        <p className="agent-refusal mb-2 rounded border border-amber-500/40 bg-amber-500/5 px-2 py-1 font-mono text-[11px] text-amber-300">
+        <p className="agent-refusal">
           {firstError.code}
           {typeof firstError.details === 'object' && firstError.details !== null
             ? ` env_var=${
                 (firstError.details as Record<string, unknown>).env_var ?? ''
               }`
             : ''}
-          <span className="agent-refusal-message block text-zinc-400">
+          <span className="agent-refusal-message">
             {firstError.message}
           </span>
         </p>
       )}
 
       {outcome?.summary && (
-        <p className="agent-summary mb-2 rounded border border-emerald-500/40 bg-emerald-500/5 px-2 py-1 text-[11px] text-emerald-300">
+        <p className="agent-summary">
           {outcome.summary}
         </p>
       )}
 
-      <div ref={streamRef} className="max-h-80 overflow-y-auto">
+      <div ref={streamRef} className="agent-stream">
         {(outcome?.steps ?? []).map((step) => (
           <div
             key={step.step}
-            className="agent-step rounded border border-zinc-800 bg-zinc-900/40 px-2 py-1 mb-1 font-mono text-[11px]"
+            className="agent-step"
           >
-            <span className="text-zinc-500">step {step.step} · </span>
+            <span className="agent-step-index">step {step.step} · </span>
             {step.action === 'call' ? (
               <>
-                <span className="text-zinc-300">
+                <span className="agent-step-action">
                   call {step.engine} · {step.operation}
                 </span>
                 {step.success ? (
-                  <span className="ml-2 text-emerald-400">OK</span>
+                  <span className="agent-step-ok">OK</span>
                 ) : (
-                  <span className="ml-2 text-red-400">
+                  <span className="agent-step-fail">
                     FAILED
                     {step.errors?.[0]
                       ? ` — ${step.errors[0].message}`
@@ -160,14 +160,14 @@ export default function AgentPanel() {
                   <a
                     key={a.artifact_id}
                     href={getArtifactUrl(a.artifact_id)}
-                    className="agent-artifact ml-2 rounded border border-sky-500/60 bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-300"
+                    className="agent-artifact"
                   >
                     {a.type}
                   </a>
                 ))}
               </>
             ) : (
-              <span className="text-amber-400">
+              <span className="agent-step-note">
                 {step.action}
                 {step.error ? ` — ${step.error}` : ''}
               </span>
