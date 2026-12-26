@@ -15,10 +15,19 @@ Safe execution (Item 10):
 
 from __future__ import annotations
 
+import atexit
+import importlib
 import json
+import os
+import queue
 import shutil
+import subprocess
+import sys
+import tempfile
 import threading
+import time
 import uuid
+from collections import deque
 from concurrent.futures import Future
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,14 +36,26 @@ from typing import Any
 from src.artifacts.manager import artifact_manager
 from src.core import cache
 from src.core.config import (
+    REPO_ROOT,
     SAFE_EXECUTION_ENABLED,
     SAFE_EXECUTION_MAX_RETRIES,
     SAFE_EXECUTION_PER_USER_LIMIT,
     SAFE_EXECUTION_TIMEOUT_SECONDS,
+    settings,
 )
-from src.core.errors import JobNotFoundError, TrinityError
+from src.core.errors import (
+    ArtifactNotFoundError,
+    CapabilityUnavailableError,
+    EngineExecutionError,
+    EngineNotFoundError,
+    GeometryValidationError,
+    JobNotFoundError,
+    RequestValidationError,
+    TrinityError,
+)
 from src.core.logging_config import get_logger
 from src.db.database import get_connection
+from src.engines.base import ArtifactRef, BaseEngine, EngineResult, ValidationResult
 from src.engines.registry import registry
 from src.models.schemas import JobOut
 
@@ -102,46 +123,534 @@ def _release_user_limit(user_id: str | None = None) -> None:
         _user_job_counts[user_id] = current - 1
 
 
+_orphan_lock = threading.Lock()
+_orphaned_threads: set[threading.Thread] = set()
+_total_orphaned_threads = 0
+
+
+def get_worker_thread_stats() -> dict[str, int]:
+    """Return active and cumulative orphaned worker-thread counts."""
+    with _orphan_lock:
+        for t in list(_orphaned_threads):
+            if not t.is_alive():
+                _orphaned_threads.discard(t)
+        return {
+            "active_threads": threading.active_count(),
+            "active_orphaned_threads": len(_orphaned_threads),
+            "total_orphaned_threads": _total_orphaned_threads,
+        }
+
+
+def _record_orphaned_thread(thread: threading.Thread) -> dict[str, int]:
+    global _total_orphaned_threads
+    with _orphan_lock:
+        for t in list(_orphaned_threads):
+            if not t.is_alive():
+                _orphaned_threads.discard(t)
+        if thread.is_alive():
+            _orphaned_threads.add(thread)
+        _total_orphaned_threads += 1
+        return {
+            "active_threads": threading.active_count(),
+            "active_orphaned_threads": len(_orphaned_threads),
+            "total_orphaned_threads": _total_orphaned_threads,
+        }
+
+
 def _with_timeout(
     func, timeout_seconds: int | float, user_id: str | None = None
 ) -> Any:
-    """Run *func* with a wall-clock timeout.
+    """Run *func* with a wall-clock timeout and orphaned-thread instrumentation.
 
-    The per-user limit is enforced by the caller (run_sync) exactly once;
-    this wrapper only bounds the wall clock. On timeout we return control
-    immediately instead of waiting for a stuck worker. The worker is
-    cancelled if it has not started; an already-running lightweight worker
-    may continue in the background, but it cannot block the caller. Hard kill
-    of a stuck engine requires a separate-process runner.
+    Process-isolatable engines use the separate-process runner in
+    ``run_sync`` so timeouts terminate work in the OS. Callers and
+    in-memory test doubles that execute in a daemon thread still use this
+    wrapper; any timeout that leaves the worker thread running is tracked
+    and logged so leaks stay observable.
 
     Returns the function result, or raises JobTimeoutError if it exceeds
     the limit.
     """
     if not SAFE_EXECUTION_ENABLED or not timeout_seconds or timeout_seconds <= 0:
         return func()
+    from src.engines import native_bridge as nb  # noqa: PLC0415
+
     future: Future[Any] = Future()
+    done = threading.Event()
+    deadline = time.monotonic() + float(timeout_seconds)
 
     def run_worker() -> None:
         if not future.set_running_or_notify_cancel():
+            done.set()
             return
+        nb._JOB_DEADLINE_LOCAL.deadline = deadline
         try:
             future.set_result(func())
         except Exception as exc:  # noqa: BLE001 - deliver worker failure to caller
             future.set_exception(exc)
+        finally:
+            nb._JOB_DEADLINE_LOCAL.deadline = None
+            done.set()
+            with _orphan_lock:
+                _orphaned_threads.discard(threading.current_thread())
 
-    # A daemon lightweight worker cannot hold up caller return, interpreter
-    # shutdown, or process exit. Hard kill remains separate-process work.
     thread = threading.Thread(target=run_worker, name="trinity-job", daemon=True)
     thread.start()
     try:
         result = future.result(timeout=timeout_seconds)
     except TimeoutError as exc:
         future.cancel()
+        if thread.is_alive() and not done.is_set():
+            stats = _record_orphaned_thread(thread)
+            log.warning(
+                "worker thread orphaned after job timeout (timeout=%ss, active_threads=%d, active_orphaned_threads=%d, total_orphaned_threads=%d)",
+                timeout_seconds,
+                stats["active_threads"],
+                stats["active_orphaned_threads"],
+                stats["total_orphaned_threads"],
+                extra={"ctx": {"user_id": user_id, "timeout_seconds": timeout_seconds, **stats}},
+            )
         raise JobTimeoutError(f"Job timed out after {timeout_seconds}s") from exc
     except Exception:
         future.cancel()
         raise
     return result
+
+
+class EngineWorkerCrashError(TrinityError):
+    code = "engine_worker_crash"
+
+
+_TRINITY_ERROR_CLASSES: dict[str, type[TrinityError]] = {
+    "TrinityError": TrinityError,
+    "RequestValidationError": RequestValidationError,
+    "EngineNotFoundError": EngineNotFoundError,
+    "EngineExecutionError": EngineExecutionError,
+    "GeometryValidationError": GeometryValidationError,
+    "JobNotFoundError": JobNotFoundError,
+    "ArtifactNotFoundError": ArtifactNotFoundError,
+    "CapabilityUnavailableError": CapabilityUnavailableError,
+    "JobTimeoutError": JobTimeoutError,
+}
+
+_BUILTIN_ERROR_CLASSES: dict[str, type[Exception]] = {
+    "AttributeError": AttributeError,
+    "ImportError": ImportError,
+    "KeyError": KeyError,
+    "TypeError": TypeError,
+    "ValueError": ValueError,
+    "RuntimeError": RuntimeError,
+    "TimeoutError": TimeoutError,
+    "OSError": OSError,
+}
+
+_WORKER_EOF = object()
+_WORKER_BOOT_TIMEOUT_S = 15.0
+_MAX_IDLE_WORKERS = 4
+
+
+def _worker_env_key() -> tuple[str, str, str, str]:
+    return (
+        os.environ.get("TRINITY_STORAGE_ROOT", ""),
+        str(settings.storage_root),
+        os.environ.get("TRINITY_DB_PATH", ""),
+        str(settings.db_path),
+    )
+
+
+def _build_worker_env() -> dict[str, str]:
+    env = dict(os.environ)
+    env["TRINITY_STORAGE_ROOT"] = os.environ.get(
+        "TRINITY_STORAGE_ROOT", str(settings.storage_root)
+    )
+    env["TRINITY_DB_PATH"] = os.environ.get("TRINITY_DB_PATH", str(settings.db_path))
+    env["PYTHONUNBUFFERED"] = "1"
+    repo_str = str(REPO_ROOT)
+    existing_pp = env.get("PYTHONPATH", "")
+    parts = [p for p in existing_pp.split(os.pathsep) if p] if existing_pp else []
+    if repo_str not in parts:
+        parts.insert(0, repo_str)
+    env["PYTHONPATH"] = os.pathsep.join(parts)
+    return env
+
+
+def _deserialize_error(reply: dict[str, Any]) -> Exception:
+    kind = reply.get("error_kind")
+    cls_name = str(reply.get("error_class", ""))
+    message = str(reply.get("message", "Engine worker failed"))
+    if kind == "trinity":
+        details = reply.get("details")
+        cls = _TRINITY_ERROR_CLASSES.get(cls_name)
+        if cls is not None:
+            return cls(message, details=details if isinstance(details, dict) else None)
+        err = TrinityError(message, details=details if isinstance(details, dict) else None)
+        code = reply.get("code")
+        if isinstance(code, str) and code:
+            err.code = code
+        return err
+    exc_cls = _BUILTIN_ERROR_CLASSES.get(cls_name, EngineExecutionError)
+    if exc_cls is EngineExecutionError:
+        return EngineExecutionError(message)
+    return exc_cls(message)
+
+
+def _deserialize_result(payload: dict[str, Any]) -> EngineResult:
+    artifacts = [
+        ArtifactRef(
+            artifact_id=str(a["artifact_id"]),
+            type=str(a["type"]),
+            path=str(a["path"]),
+            size_bytes=int(a["size_bytes"]),
+            checksum=str(a["checksum"]),
+        )
+        for a in (payload.get("artifacts") or [])
+    ]
+    pending = [
+        (str(pair[0]), str(pair[1]))
+        for pair in (payload.get("pending_artifacts") or [])
+        if isinstance(pair, (list, tuple)) and len(pair) == 2
+    ]
+    raw_val = payload.get("validation")
+    validation = (
+        ValidationResult(
+            status=str(raw_val["status"]),
+            checks=dict(raw_val.get("checks") or {}),
+        )
+        if isinstance(raw_val, dict)
+        else None
+    )
+    return EngineResult(
+        success=bool(payload.get("success", False)),
+        engine=str(payload.get("engine", "")),
+        operation=str(payload.get("operation", "")),
+        result=dict(payload.get("result") or {}),
+        artifacts=artifacts,
+        pending_artifacts=pending,
+        validation=validation,
+        errors=list(payload.get("errors") or []),
+    )
+
+
+class _EngineProcessWorker:
+    """Single isolated child Python process executing engine requests."""
+
+    def __init__(self, env_key: tuple[str, str, str, str]) -> None:
+        self.env_key = env_key
+        self._stderr_path = ""
+        self._stderr_fh = None
+        self._proc: subprocess.Popen[bytes] | None = None
+        self._lines: queue.Queue[Any] = queue.Queue()
+        self._reader_thread: threading.Thread | None = None
+        self._spawn()
+
+    def is_alive(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
+    def pid(self) -> int:
+        return self._proc.pid if self._proc is not None else 0
+
+    def _spawn(self) -> None:
+        fd, stderr_path = tempfile.mkstemp(prefix="trinity_job_worker_", suffix=".log")
+        os.close(fd)
+        self._stderr_path = stderr_path
+        self._stderr_fh = open(stderr_path, "wb")
+        try:
+            proc = subprocess.Popen(
+                [sys.executable, "-m", "src.jobs.worker"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=self._stderr_fh,
+                cwd=str(REPO_ROOT),
+                env=_build_worker_env(),
+                shell=False,
+            )
+        except OSError as exc:
+            self._close_stderr()
+            raise EngineWorkerCrashError(
+                f"Failed to launch job worker process: {exc}"
+            ) from exc
+
+        self._proc = proc
+        self._lines = queue.Queue()
+        self._reader_thread = threading.Thread(
+            target=self._drain_stdout,
+            args=(proc, self._lines),
+            daemon=True,
+            name=f"trinity-worker-reader-{proc.pid}",
+        )
+        self._reader_thread.start()
+        self._handshake()
+
+    @staticmethod
+    def _drain_stdout(proc: subprocess.Popen[bytes], out: queue.Queue[Any]) -> None:
+        stdout = proc.stdout
+        try:
+            if stdout is not None:
+                for raw in iter(stdout.readline, b""):
+                    out.put(raw.decode("utf-8", errors="replace").rstrip("\r\n"))
+        except (OSError, ValueError):
+            pass
+        finally:
+            out.put(_WORKER_EOF)
+
+    def _close_stderr(self) -> None:
+        fh, self._stderr_fh = self._stderr_fh, None
+        if fh is not None:
+            try:
+                fh.close()
+            except OSError:
+                pass
+        path, self._stderr_path = self._stderr_path, ""
+        if path:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+    def _read_stderr_tail(self) -> str:
+        if not self._stderr_path:
+            return ""
+        try:
+            return Path(self._stderr_path).read_text(encoding="utf-8", errors="replace")[-1500:]
+        except OSError:
+            return ""
+
+    def _handshake(self) -> None:
+        try:
+            self._write_line({"ping": True})
+            line = self._read_line(_WORKER_BOOT_TIMEOUT_S)
+            obj = json.loads(line)
+        except Exception as exc:
+            self.kill()
+            raise EngineWorkerCrashError(
+                f"Job worker handshake failed: {exc}"
+            ) from exc
+        if not isinstance(obj, dict) or obj.get("pong") is not True:
+            self.kill()
+            raise EngineWorkerCrashError("Job worker failed boot handshake")
+
+    def _write_line(self, payload: dict[str, Any]) -> None:
+        proc = self._proc
+        if proc is None or proc.stdin is None:
+            raise EngineWorkerCrashError("Job worker stdin unavailable")
+        try:
+            proc.stdin.write((json.dumps(payload, default=str) + "\n").encode("utf-8"))
+            proc.stdin.flush()
+        except (OSError, ValueError) as exc:
+            tail = self._read_stderr_tail()
+            self.kill()
+            raise EngineWorkerCrashError(
+                f"Job worker pipe write failed: {exc}",
+                details={"stderr_tail": tail},
+            ) from exc
+
+    def _read_line(self, timeout_s: float) -> str:
+        deadline = time.monotonic() + timeout_s
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("worker response deadline exceeded")
+            try:
+                item = self._lines.get(timeout=min(remaining, 0.25))
+            except queue.Empty:
+                continue
+            if item is _WORKER_EOF:
+                tail = self._read_stderr_tail()
+                self.kill()
+                raise EngineWorkerCrashError(
+                    "Job worker exited unexpectedly",
+                    details={"stderr_tail": tail},
+                )
+            return str(item)
+
+    def execute(
+        self,
+        engine_spec: dict[str, Any],
+        operation: str,
+        parameters: dict[str, Any],
+        timeout_seconds: float,
+    ) -> EngineResult:
+        self._write_line(
+            {
+                "engine": engine_spec,
+                "operation": operation,
+                "parameters": parameters,
+            }
+        )
+        try:
+            raw = self._read_line(timeout_seconds)
+        except TimeoutError as exc:
+            self.kill()
+            raise JobTimeoutError(f"Job timed out after {timeout_seconds}s") from exc
+
+        try:
+            reply = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            tail = self._read_stderr_tail()
+            self.kill()
+            raise EngineWorkerCrashError(
+                "Job worker returned invalid JSON",
+                details={"raw": raw[:300], "stderr_tail": tail},
+            ) from exc
+
+        if not isinstance(reply, dict):
+            self.kill()
+            raise EngineWorkerCrashError("Job worker returned non-object payload")
+
+        if not reply.get("ok"):
+            raise _deserialize_error(reply)
+        return _deserialize_result(reply["result"])
+
+    def kill(self) -> None:
+        proc, self._proc = self._proc, None
+        reader, self._reader_thread = self._reader_thread, None
+        try:
+            if proc is not None:
+                # Terminate the OS process BEFORE closing pipes; on Windows
+                # BufferedReader.close() blocks on the reader thread's
+                # active readline() lock until EOF/process death.
+                if proc.poll() is None:
+                    proc.kill()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pass
+                for pipe in (proc.stdin, proc.stdout):
+                    if pipe is not None:
+                        try:
+                            pipe.close()
+                        except OSError:
+                            pass
+        except (OSError, ValueError):
+            pass
+        finally:
+            if reader is not None and reader.is_alive():
+                reader.join(timeout=1.0)
+            self._close_stderr()
+
+    def shutdown(self) -> None:
+        proc = self._proc
+        if proc is not None and proc.poll() is None and proc.stdin is not None:
+            try:
+                proc.stdin.write(b"__EXIT__\n")
+                proc.stdin.flush()
+                proc.wait(timeout=2)
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                pass
+        self.kill()
+
+
+_worker_pool_lock = threading.Lock()
+_worker_pool: deque[_EngineProcessWorker] = deque()
+
+
+def shutdown_job_workers() -> None:
+    """Terminate all idle pooled job worker processes cleanly."""
+    with _worker_pool_lock:
+        workers = list(_worker_pool)
+        _worker_pool.clear()
+    for worker in workers:
+        worker.shutdown()
+
+
+atexit.register(shutdown_job_workers)
+
+
+def _checkout_worker() -> _EngineProcessWorker:
+    env_key = _worker_env_key()
+    stale: list[_EngineProcessWorker] = []
+    chosen: _EngineProcessWorker | None = None
+    with _worker_pool_lock:
+        while _worker_pool:
+            candidate = _worker_pool.popleft()
+            if candidate.is_alive() and candidate.env_key == env_key:
+                chosen = candidate
+                break
+            stale.append(candidate)
+    for w in stale:
+        w.shutdown()
+    if chosen is not None:
+        return chosen
+    return _EngineProcessWorker(env_key)
+
+
+def _return_worker(worker: _EngineProcessWorker) -> None:
+    if not worker.is_alive() or worker.env_key != _worker_env_key():
+        worker.shutdown()
+        return
+    with _worker_pool_lock:
+        if len(_worker_pool) < _MAX_IDLE_WORKERS:
+            _worker_pool.append(worker)
+            return
+    worker.shutdown()
+
+
+def _should_run_in_worker_process(engine: Any) -> bool:
+    if getattr(engine, "process_isolated", False):
+        return True
+    cls = type(engine)
+    mod = getattr(cls, "__module__", "")
+    if not mod.startswith("src.engines."):
+        return False
+    # NativeBridgeEngine / NativeBrokenEngine manage external children directly
+    # (Trinity.exe --daemon / --exec) and inherit active job timeouts via thread
+    # locals; avoid double-hopping through a Python worker process.
+    if cls.__name__ in ("NativeBridgeEngine", "NativeBrokenEngine"):
+        return False
+    # Instance-level monkeypatched execute() in tests stays in-process.
+    if "execute" in getattr(engine, "__dict__", {}):
+        return False
+    try:
+        imported = importlib.import_module(mod)
+        resolved = getattr(imported, cls.__name__, None)
+    except Exception:  # noqa: BLE001 - treat unimportable objects as in-process
+        return False
+    return resolved is cls
+
+
+def _engine_worker_spec(engine: Any) -> dict[str, Any]:
+    cls = type(engine)
+    init_args: list[Any] = []
+    if cls.__name__ == "ScaffoldEngine":
+        init_args = [engine.name, list(engine.capabilities)]
+    return {
+        "engine_name": engine.name,
+        "module": cls.__module__,
+        "qualname": cls.__name__,
+        "init_args": init_args,
+    }
+
+
+def _run_engine_with_timeout(
+    engine: BaseEngine,
+    operation: str,
+    parameters: dict[str, Any],
+    timeout_seconds: int | float,
+    user_id: str | None = None,
+) -> EngineResult:
+    if SAFE_EXECUTION_ENABLED and timeout_seconds and timeout_seconds > 0:
+        if _should_run_in_worker_process(engine):
+            worker = _checkout_worker()
+            healthy = False
+            try:
+                result = worker.execute(
+                    _engine_worker_spec(engine),
+                    operation,
+                    parameters,
+                    float(timeout_seconds),
+                )
+                healthy = True
+                return result
+            finally:
+                if healthy:
+                    _return_worker(worker)
+                else:
+                    worker.kill()
+    return _with_timeout(
+        lambda: engine.execute(operation, parameters),
+        timeout_seconds,
+        user_id,
+    )
 
 
 class JobManager:
@@ -267,8 +776,10 @@ class JobManager:
 
             for attempt in range(max_retries + 1):
                 try:
-                    result = _with_timeout(
-                        lambda: engine.execute(operation, parameters),
+                    result = _run_engine_with_timeout(
+                        engine,
+                        operation,
+                        parameters,
                         timeout,
                         user_id,
                     )

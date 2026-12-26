@@ -698,6 +698,19 @@ class NativeDaemon:
 
 _daemon: NativeDaemon | None = None
 _daemon_lock = threading.Lock()
+# Deadline inherited by subprocess-backed engines like NativeBridgeEngine when
+# running inside JobManager._with_timeout / run_sync.
+_JOB_DEADLINE_LOCAL = threading.local()
+
+
+def current_job_timeout(default_s: float) -> float:
+    """Return remaining seconds before the active job deadline, if any."""
+    deadline = getattr(_JOB_DEADLINE_LOCAL, "deadline", None)
+    if deadline is None:
+        return default_s
+    return max(0.05, min(float(default_s), deadline - time.monotonic()))
+
+
 # Exes whose boot handshake failed once — remembered so every later call
 # falls straight back to single-shot instead of re-paying the failure.
 _daemon_boot_failed: set[str] = set()
@@ -862,19 +875,22 @@ class NativeBridgeEngine(BaseEngine):
             "operation": native_op,
             "parameters": self._resolve_inputs(operation, parameters),
         }
+        effective_timeout = current_job_timeout(EXEC_TIMEOUT_S)
         daemon = get_daemon(exe)
         if daemon is not None:
             # Isolated storage root lives for the daemon's lifetime; the
             # child must never touch Python's SQLite files (schema-mismatch
             # risk). Its DB/logs die with that temp dir at shutdown.
-            envelope = daemon.execute(request)
+            envelope = daemon.execute(request, timeout_s=effective_timeout)
             pending = self._collect_artifacts(envelope, operation, daemon.workspace())
         else:
             # Single-shot fallback (legacy / forced): every op fully
             # parameterized, so successive --exec processes share nothing.
             native_tmp = tempfile.mkdtemp(prefix="trinity_native_")
             try:
-                proc = self._invoke(exe, request, native_tmp, operation)
+                proc = self._invoke(
+                    exe, request, native_tmp, operation, timeout_s=effective_timeout
+                )
                 envelope = self._parse_envelope(proc, operation)
                 pending = self._collect_artifacts(envelope, operation, native_tmp)
             finally:
@@ -992,10 +1008,16 @@ class NativeBridgeEngine(BaseEngine):
         return {**parameters, "path": str(resolved)}
 
     def _invoke(
-        self, exe: str, request: dict[str, Any], native_tmp: str, operation: str
+        self,
+        exe: str,
+        request: dict[str, Any],
+        native_tmp: str,
+        operation: str,
+        timeout_s: float | None = None,
     ):
         """Run the child with an isolated storage root. No shell, timeout, cap."""
         env = bridge_child_env(exe, native_tmp)
+        budget = EXEC_TIMEOUT_S if timeout_s is None else timeout_s
         try:
             proc = subprocess.run(
                 [exe, "--exec"],
@@ -1010,13 +1032,13 @@ class NativeBridgeEngine(BaseEngine):
                 # down the call; it can only affect one string value.
                 encoding="utf-8",
                 errors="replace",
-                timeout=EXEC_TIMEOUT_S,
+                timeout=budget,
                 shell=False,
                 env=env,
             )
         except subprocess.TimeoutExpired as exc:
             raise EngineExecutionError(
-                f"Native backend timed out after {EXEC_TIMEOUT_S}s",
+                f"Native backend timed out after {budget}s",
                 details={"engine": self.name, "operation": operation},
             ) from exc
         except OSError as exc:
