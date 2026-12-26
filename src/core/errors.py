@@ -80,6 +80,12 @@ class WebhookSignatureError(TrinityError):
     code = "webhook_signature"
 
 
+class BillingUnavailableError(TrinityError):
+    """Paid billing checkout is unavailable due to incomplete configuration."""
+
+    code = "billing_unavailable"
+
+
 class PlanLimitError(TrinityError):
     """A per-day plan limit was exceeded — the message names plan+limit."""
 

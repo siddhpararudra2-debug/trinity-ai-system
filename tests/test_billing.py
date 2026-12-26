@@ -24,6 +24,8 @@ from src.db.database import init_db
 from src.main import app
 
 TEST_SECRET = "accounts-test-secret-0123456789abcdef"
+KEY_ID = "rzp_test_configured_0123456789"
+KEY_SECRET = "rzp_secret_configured_0123456789"
 WEBHOOK_SECRET = "whsec-test-0123456789abcdef"
 
 PASSWORD = "correct horse battery staple"
@@ -46,6 +48,8 @@ def client(db: Path, monkeypatch) -> TestClient:
     monkeypatch.setattr(billing.store, "db_path", str(db))
     monkeypatch.setattr(accounts, "AUTH_ENABLED", True)
     monkeypatch.setattr(accounts, "JWT_SECRET", TEST_SECRET)
+    monkeypatch.setattr(billing, "RAZORPAY_KEY_ID", KEY_ID)
+    monkeypatch.setattr(billing, "RAZORPAY_KEY_SECRET", KEY_SECRET)
     monkeypatch.setattr(billing, "RAZORPAY_WEBHOOK_SECRET", WEBHOOK_SECRET)
     with TestClient(app) as test_client:
         yield test_client
@@ -139,6 +143,10 @@ def test_plans_come_from_config_with_gst_breakdown(client):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["provider"] == "razorpay"
+    assert body["billing_available"] is True
+    assert body["billing_unavailable"] is False
+    assert body["checkout_enabled"] is True
+    assert "missing_configuration" not in body
     assert body["key_id"] == billing.RAZORPAY_KEY_ID
     assert body["gst"]["rate"] == billing.RAZORPAY_GST_RATE
     assert (
@@ -153,6 +161,7 @@ def test_plans_come_from_config_with_gst_breakdown(client):
         billing.RAZORPAY_PLAN_ANNUAL,
     }
     monthly = by_id[billing.RAZORPAY_PLAN_MONTHLY]
+    assert monthly["checkout_enabled"] is True
     assert monthly["price_inr"] == billing.RAZORPAY_PLAN_MONTHLY_PRICE_INR
     assert monthly["gst_inr"] == round(
         monthly["price_inr"] * billing.RAZORPAY_GST_RATE / 100
@@ -162,6 +171,99 @@ def test_plans_come_from_config_with_gst_breakdown(client):
     )
     assert monthly["total_inr"] == monthly["price_inr"] + monthly["gst_inr"]
     assert by_id[billing.RAZORPAY_PLAN_TRIAL]["trial"] is True
+    assert by_id[billing.RAZORPAY_PLAN_TRIAL]["checkout_enabled"] is True
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected_missing"),
+    [
+        (
+            {
+                "RAZORPAY_KEY_ID": "",
+                "RAZORPAY_KEY_SECRET": "",
+                "RAZORPAY_WEBHOOK_SECRET": "",
+            },
+            ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"],
+        ),
+        (
+            {"RAZORPAY_WEBHOOK_SECRET": ""},
+            ["RAZORPAY_WEBHOOK_SECRET"],
+        ),
+        (
+            {"RAZORPAY_KEY_SECRET": ""},
+            ["RAZORPAY_KEY_SECRET"],
+        ),
+        (
+            {"RAZORPAY_KEY_ID": ""},
+            ["RAZORPAY_KEY_ID"],
+        ),
+        (
+            {
+                "RAZORPAY_KEY_ID": "rzp_test_dummy",
+                "RAZORPAY_KEY_SECRET": "rzp_test_secret_dummy",
+                "RAZORPAY_WEBHOOK_SECRET": "whsec_dummy",
+            },
+            ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"],
+        ),
+    ],
+)
+def test_incomplete_or_dummy_razorpay_config_marks_billing_unavailable(
+    client, monkeypatch, overrides, expected_missing
+):
+    for attr, value in overrides.items():
+        monkeypatch.setattr(billing, attr, value)
+
+    plans_resp = client.get("/api/billing/plans")
+    assert plans_resp.status_code == 200, plans_resp.text
+    plans_body = plans_resp.json()
+    assert plans_body["billing_available"] is False
+    assert plans_body["billing_unavailable"] is True
+    assert plans_body["checkout_enabled"] is False
+    assert plans_body["key_id"] is None
+    assert "billing_unavailable" in plans_body["unavailable_reason"]
+    for name in expected_missing:
+        assert name in plans_body["missing_configuration"]
+
+    by_id = {p["plan_id"]: p for p in plans_body["plans"]}
+    assert by_id[billing.RAZORPAY_PLAN_TRIAL]["checkout_enabled"] is True
+    assert by_id[billing.RAZORPAY_PLAN_MONTHLY]["checkout_enabled"] is False
+    assert by_id[billing.RAZORPAY_PLAN_ANNUAL]["checkout_enabled"] is False
+
+    headers, _user_id = _signup_login(client)
+    paid_resp = client.post(
+        "/api/billing/checkout",
+        headers=headers,
+        json={"plan_id": billing.RAZORPAY_PLAN_MONTHLY},
+    )
+    assert paid_resp.status_code == 503, paid_resp.text
+    err = paid_resp.json()["errors"][0]
+    assert err["code"] == "billing_unavailable"
+    assert err["details"]["billing_unavailable"] is True
+    assert err["details"]["missing"] == expected_missing
+
+    # Free local trial does not require Razorpay checkout credentials.
+    trial_resp = client.post(
+        "/api/billing/checkout",
+        headers=headers,
+        json={"plan_id": billing.RAZORPAY_PLAN_TRIAL},
+    )
+    assert trial_resp.status_code == 200, trial_resp.text
+    assert trial_resp.json()["mode"] == "activated"
+
+
+def test_webhook_rejects_dummy_webhook_secret(client, monkeypatch):
+    monkeypatch.setattr(billing, "RAZORPAY_WEBHOOK_SECRET", "whsec_dummy")
+    _headers, user_id = _signup_login(client)
+    event = _sub_event(
+        "subscription.created",
+        event_id="evt_dummy_whsec",
+        status="created",
+        user_id=user_id,
+        current_end=T2,
+    )
+    r = _webhook(client, event, secret="whsec_dummy")
+    assert r.status_code == 400
+    assert r.json()["errors"][0]["code"] == "webhook_signature"
 
 
 # -- checkout ------------------------------------------------------------

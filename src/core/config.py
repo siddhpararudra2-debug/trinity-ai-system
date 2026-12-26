@@ -60,6 +60,7 @@ TRINITY_SECRET_KEY = os.getenv("TRINITY_SECRET_KEY", "")
 KNOWN_DUMMY_SECRETS: frozenset[str] = frozenset(
     {
         "jwt-dummy-secret-key-minimum-32-chars",
+        "rzp_test_dummy",
         "rzp_test_secret_dummy",
         "whsec_dummy",
         "change-this-to-a-secure-random-value",
