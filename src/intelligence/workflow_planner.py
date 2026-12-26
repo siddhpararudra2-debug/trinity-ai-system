@@ -15,11 +15,91 @@ from typing import Any
 from src.core.errors import RequestValidationError
 
 
-class FirmwareContextError(RequestValidationError, ValueError):
+class WorkflowPlanError(RequestValidationError, ValueError):
+    """Raised when a workflow plan violates structural or context rules."""
+
+
+class FirmwareContextError(WorkflowPlanError):
     """Raised when a workflow firmware step lacks required board/PCB context."""
 
 
+_NODE_REF_RE = re.compile(r"\{node:([^}]+)\}\.[A-Za-z0-9_.]+")
 _BOARD_CONTEXT_KEYS = ("mcu", "board", "board_id", "project", "pins")
+
+
+def _extract_node_references(value: Any) -> list[str]:
+    """Collect distinct `{node:<id>}.<path>` target node IDs in encounter order."""
+    found: list[str] = []
+    if isinstance(value, str):
+        for match in _NODE_REF_RE.finditer(value):
+            node_id = match.group(1)
+            if node_id not in found:
+                found.append(node_id)
+        return found
+    if isinstance(value, dict):
+        for item in value.values():
+            for node_id in _extract_node_references(item):
+                if node_id not in found:
+                    found.append(node_id)
+        return found
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            for node_id in _extract_node_references(item):
+                if node_id not in found:
+                    found.append(node_id)
+        return found
+    return found
+
+
+def _finalize_step_dependencies(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Derive explicit dependencies from `{node:...}` refs and verify DAG order.
+
+    Every `{node:<id>}.<path>` parameter reference MUST correspond to an
+    explicit upstream edge in `depends_on` so templates cannot depend on
+    implicit transitive chains alone.
+    """
+    seen_ids: set[str] = set()
+    for step in steps:
+        step_id = str(step.get("id") or "")
+        if not step_id or step_id in seen_ids:
+            raise WorkflowPlanError(
+                f"Duplicate or empty workflow step id '{step_id}'",
+                details={"step_id": step_id},
+            )
+        explicit = [str(dep) for dep in (step.get("depends_on") or [])]
+        referenced = _extract_node_references(step.get("parameters"))
+        merged = list(dict.fromkeys([*explicit, *referenced]))
+        for dep in merged:
+            if dep == step_id or dep not in seen_ids:
+                raise WorkflowPlanError(
+                    f"Step '{step_id}' depends on '{dep}', which is not an upstream step",
+                    details={"step_id": step_id, "dependency": dep},
+                )
+        step["depends_on"] = merged
+        seen_ids.add(step_id)
+    return steps
+
+
+def validate_plan_dependencies(steps: list[dict[str, Any]]) -> None:
+    """Assert every `{node:id}.<path>` parameter reference is in `depends_on`
+    and every declared dependency precedes the consuming step."""
+    seen_ids: set[str] = set()
+    for step in steps:
+        step_id = str(step.get("id") or "")
+        deps = list(step.get("depends_on") or [])
+        for dep in deps:
+            if dep == step_id or dep not in seen_ids:
+                raise WorkflowPlanError(
+                    f"Step '{step_id}' declares invalid dependency '{dep}'",
+                    details={"step_id": step_id, "dependency": dep},
+                )
+        for ref_id in _extract_node_references(step.get("parameters")):
+            if ref_id not in deps:
+                raise WorkflowPlanError(
+                    f"Step '{step_id}' references '{{node:{ref_id}}}' without declaring '{ref_id}' in depends_on",
+                    details={"step_id": step_id, "reference": ref_id, "depends_on": deps},
+                )
+        seen_ids.add(step_id)
 
 
 def _has_explicit_board_context(parameters: dict[str, Any]) -> bool:
@@ -232,7 +312,7 @@ def _design_template(routed, starting_design: dict[str, Any] | None = None):
                 depends_on=["pcb_generate"],
             )
         )
-        verify_depends = ["firmware_generate", "pcb_generate"]
+        verify_depends = ["firmware_generate"]
 
     steps.append(
         _step(
@@ -242,18 +322,20 @@ def _design_template(routed, starting_design: dict[str, Any] | None = None):
             {
                 # Real output threading: verify the components the PCB step
                 # actually placed instead of fabricating a component list.
+                # Dependency on pcb_generate is derived uniformly alongside
+                # any explicit edges by _finalize_step_dependencies.
                 "components": "{node:pcb_generate}.result.components",
             },
             depends_on=verify_depends,
         )
     )
-    return steps
+    return _finalize_step_dependencies(steps)
 
 
 def _single_engine_template(routed):
     engine, operation, parameters = _routed_call(routed)
     step_id = f"{engine}_{operation}" if engine and operation else "step_1"
-    return [_step(step_id, engine, operation, parameters)]
+    return _finalize_step_dependencies([_step(step_id, engine, operation, parameters)])
 
 
 def _piece_step_id(engine: str, operation: str, index: int, seen: dict[str, int]) -> str:
@@ -312,7 +394,7 @@ def _mixed_template(routed: dict[str, Any]) -> list[dict[str, Any]]:
         last_by_engine[engine] = step_id
         all_step_ids.append(step_id)
 
-    return steps
+    return _finalize_step_dependencies(steps)
 
 
 def plan_workflow(routed, starting_design: dict[str, Any] | None = None):
