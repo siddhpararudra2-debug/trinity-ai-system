@@ -74,7 +74,7 @@ The seam returns the same two structured pieces the runner already uses:
   `depends_on` and `status`. Design routes (CAD/PCB) use the fixed
   `cad_pcb_firmware_verify` template (CAD -> PCB -> firmware -> verification,
   starting at PCB when PCB was routed); other routes use `single_engine`.
-- `mode` currently accepts only `inspect`; `engine` is an optional explicit
+- `mode` accepts `inspect` (the default), `fix`, and `explain`; `fix` and `explain` target the cross-check report/fix workflow on a stored design record (addressed by `record_id`) instead of inspecting a new prompt, while `engine` is an optional explicit
   engine override. Unsupported modes/engines and unmatched prompts raise the
   normal structured `RequestValidationError` (HTTP 422 at the route).
 
