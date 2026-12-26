@@ -120,6 +120,43 @@ def test_mixed_prompt_unrouted_piece_is_named_with_reason() -> None:
     assert plan["unrouted"][0]["id"] == "piece_2"
 
 
+def test_mixed_prompt_firmware_without_pcb_and_with_explicit_mcu_succeeds() -> None:
+    routed = route_mixed_prompt(
+        "Solve x**2 - 4 = 0 then create firmware for an esp32 named controller_fw"
+    )
+    plan = plan_workflow(routed)
+    steps = plan["steps"]
+    assert [s["engine"] for s in steps] == ["math", "firmware"]
+    assert steps[1]["parameters"]["mcu"] == "ESP32-WROOM-32"
+    assert steps[1]["depends_on"] == []
+
+
+def test_mixed_prompt_firmware_without_pcb_or_board_context_fails() -> None:
+    from src.core.errors import RequestValidationError
+
+    routed = {
+        "engine": "mixed",
+        "params": {"operation": "mixed", "parameters": {}},
+        "pieces": [
+            {
+                "id": "piece_1",
+                "text": "Solve x**2 - 4 = 0",
+                "engine": "math",
+                "params": {"operation": "solve", "parameters": {"expression": "x**2 - 4 = 0"}},
+            },
+            {
+                "id": "piece_2",
+                "text": "Create firmware for the rover",
+                "engine": "firmware",
+                "params": {"operation": "create", "parameters": {"name": "rover_fw"}},
+            },
+        ],
+        "unrouted": [],
+    }
+    with pytest.raises((RequestValidationError, ValueError), match="board context"):
+        plan_workflow(routed)
+
+
 def test_single_domain_prompts_still_route_exactly_as_before() -> None:
     prompt = "Solve x**2 - 4 = 0"
     assert route_mixed_prompt(prompt) == route_prompt(prompt)
