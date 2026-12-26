@@ -3,7 +3,7 @@
 Grounded in the live route table (`src/api/routes.py`, mounted under `/api`) and the current implementation.
 
 - **Base URL (local):** `http://127.0.0.1:8000/api`
-- **Auth:** when `TRINITY_AUTH_ENABLED=false` (dev default), `/api/login` returns a per-process dev token and protected behavior is relaxed. When enabled, accounts use JWT access + rotating refresh tokens (`/api/accounts/*`) and `Authorization: Bearer <token>`.
+- **Auth:** shipped `.env.dummy` sets `TRINITY_AUTH_ENABLED=true` (with `TRINITY_ENV=development` and dummy secrets that must be replaced in production; see `src/core/config.py`), so accounts use scrypt-verified credentials, JWT access + rotating refresh tokens (`/api/accounts/*`), and `Authorization: Bearer <token>`. Only when `TRINITY_AUTH_ENABLED=false` (the code-level fallback when `.env.dummy` is absent and the env var is unset) does `/api/login` mint a per-process dev token with relaxed protection.
 - **Envelope:** engine/workflow executions return `{success, engine, operation, result, artifacts, validation, errors, job_id}`. Tracked failures return `success:false` (HTTP 200) with errors; unknown ids/resources are real 404s.
 - **Limits:** exports/downloads and LLM/agent calls are metered per-day; over-limit returns an honest 402 naming the plan and limit (`src/api/limits.py`).
 
