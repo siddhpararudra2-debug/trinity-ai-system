@@ -106,8 +106,8 @@ Key groups:
 
 ## LLM integration
 
-- The local adapter reads `TRINITY_MODEL_ENDPOINT` (full OpenAI-compatible `chat/completions` URL) and `TRINITY_MODEL_NAME` (optional `TRINITY_MODEL_API_KEY`). With no endpoint configured it refuses truthfully instead of pretending a model is attached. See [LLM_INTEGRATION.md](LLM_INTEGRATION.md).
-- Note: `.env.dummy` also contains `LLM_BASE_URL`/`LLM_API_KEY` for the generic adapter config, but the runtime local client reads `TRINITY_MODEL_ENDPOINT`/`TRINITY_MODEL_NAME` — set those for live model routing.
+- Shipped default provider: `config/model_config.yaml` sets `default_provider: "openai"` (requiring `OPENAI_API_KEY`; without a key, `get_adapter().available()` is `False` and LLM surfaces refuse truthfully or use deterministic fallbacks). Override at runtime via `LLM_PROVIDER`, `TRINITY_MODEL_PROVIDER`, or `MODEL_PROVIDER` (`local`, `openai`, `claude`/`anthropic`). See [LLM_INTEGRATION.md](LLM_INTEGRATION.md).
+- Keyless local adapter (`LLM_PROVIDER=local`): `LocalClient` reads `TRINITY_MODEL_ENDPOINT` (full OpenAI-compatible `chat/completions` URL), `TRINITY_MODEL_NAME`, and optional `TRINITY_MODEL_API_KEY`; `src/llm/adapters.py` (`get_adapter()`) also reads `LLM_BASE_URL` and `LLM_MODEL_NAME` from `.env.dummy` as fallbacks when `TRINITY_MODEL_ENDPOINT` / `TRINITY_MODEL_NAME` are unset (`.env.dummy`'s `LLM_API_KEY` is not read — use `TRINITY_MODEL_API_KEY` for local gateways).
 - Models may propose plans/edits/text; they never set check verdicts or mark a record VERIFIED (see [docs/llm-seams.md](docs/llm-seams.md)).
 
 ## Docs
