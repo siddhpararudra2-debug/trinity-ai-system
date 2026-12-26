@@ -226,6 +226,8 @@ def test_explicit_engine_override_routes_to_selected_engine(client) -> None:
 
 
 def test_explicit_literature_engine_runs_through_rag_pipeline(client) -> None:
+    from src.jobs.manager import job_manager
+
     body = post_run(client, {"prompt": "thermal runaway", "engine": "literature"})
 
     assert body["engine"] == "literature"
@@ -234,9 +236,15 @@ def test_explicit_literature_engine_runs_through_rag_pipeline(client) -> None:
     step = body["steps"][0]
     assert step["id"] == "literature_query"
     assert step["status"] == "completed"
+    assert step["job_id"]
     assert step["result"]["mode"] in {"hash", "embedding"}
     assert "fallback_label" in step["result"]
     assert body["errors"] == []
+
+    job = job_manager.get(step["job_id"])
+    assert job.engine == "literature"
+    assert job.operation == "query"
+    assert job.status == "completed"
 
 
 def test_failed_engine_step_surfaces_errors_with_step_id(client) -> None:
