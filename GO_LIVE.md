@@ -89,11 +89,16 @@ the items still open before a real production launch.
   per-process) plus `--proxy-headers --forwarded-allow-ips 127.0.0.1`
   for a TLS-terminating reverse proxy on the same host. The bind
   address is `-ApiHost` (default 127.0.0.1).
-- Production checklist: `TRINITY_ENV=production` (startup refuses
-  wildcard/empty `TRINITY_CORS_ORIGINS` — set explicit origins, as
-  `.env.dummy` already does), TLS certificate at the reverse proxy,
-  and real Razorpay keys after KYC. `.env.dummy` is the template;
-  every value is swappable with no code edits.
+- Production checklist: shipped `.env.dummy` sets `TRINITY_ENV=development`
+  and `TRINITY_AUTH_ENABLED=true` with dummy secrets (whereas code-level
+  defaults in `src/core/config.py` without `.env.dummy` are `development`,
+  `AUTH_ENABLED=false`, and wildcard CORS `*`). Setting
+  `TRINITY_ENV=production` in the real environment skips loading `.env.dummy`
+  (unless `TRINITY_LOAD_DUMMY_ENV=1`), enforces `validate_production_secrets()`,
+  and refuses wildcard/empty `TRINITY_CORS_ORIGINS` — set real secrets,
+  explicit origins, a TLS certificate at the reverse proxy, and real Razorpay
+  keys after KYC. `.env.dummy` is the template; every value is swappable with
+  no code edits.
 - Verified: `TRINITY_WEB_CONCURRENCY=2` boots two uvicorn workers and
   `/api/health` answers on both.
 

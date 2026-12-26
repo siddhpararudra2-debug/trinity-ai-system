@@ -41,7 +41,8 @@ run without it.
 
 Production serving (details in `GO_LIVE.md` -> Hosting):
 
-- `TRINITY_ENV=production` with explicit `TRINITY_CORS_ORIGINS` — the app refuses wildcard or empty origins in production at startup.
+- **Code vs `.env.dummy` defaults**: without `.env.dummy`, `src/core/config.py` defaults to `TRINITY_ENV=development`, `TRINITY_AUTH_ENABLED=false`, and `CORS_ORIGINS=("*",)`. From a repo checkout, `.env.dummy` is loaded automatically outside `TRINITY_ENV=production` and sets `TRINITY_ENV=development`, `TRINITY_AUTH_ENABLED=true`, explicit `TRINITY_CORS_ORIGINS`, and dummy secrets requiring replacement before production.
+- `TRINITY_ENV=production` skips loading `.env.dummy` (unless `TRINITY_LOAD_DUMMY_ENV=1`) and enforces `validate_production_secrets()` plus explicit non-wildcard `TRINITY_CORS_ORIGINS` at startup.
 - `TRINITY_CHAT_UI_DIR` (chat UI at `/`) and `TRINITY_UI_DIR` (Next export at `/app`) point the API at the two UI directories; the launchers set both.
 - Worker count via `TRINITY_WEB_CONCURRENCY` (uvicorn `--workers`; SQLite runs in WAL mode and records/artifacts are DB-backed, so workers share state).
 - TLS terminates at the reverse proxy on the same host (`--proxy-headers --forwarded-allow-ips 127.0.0.1` is pre-wired).
