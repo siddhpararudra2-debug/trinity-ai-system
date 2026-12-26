@@ -5,7 +5,10 @@ import json
 import math
 import re
 import shutil
+import urllib.error
+import urllib.request
 import uuid
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -126,6 +129,7 @@ from src.models.engine_contracts import (
 from src.workflows.dag import WorkflowNode, ordered as ordered_nodes
 
 router = APIRouter(prefix="/api")
+log = get_logger("routes")
 
 
 @router.get("/health")
@@ -1697,10 +1701,14 @@ async def stream_plan(
             if isinstance(exc, TrinityError):
                 yield sse({"type": "error", "message": exc.to_dict()})
             else:
+                log.exception("stream_plan deterministic fallback failed")
                 yield sse(
                     {
                         "type": "error",
-                        "message": {"code": "routing_error", "message": str(exc)},
+                        "message": {
+                            "code": "routing_error",
+                            "message": "Deterministic planning failed; see server logs for details.",
+                        },
                     }
                 )
 
@@ -1906,9 +1914,35 @@ async def update_apply(req: UpdateApplyRequest) -> dict:
     try:
         result = await asyncio.to_thread(apply_update, info)
     except ValueError as exc:
-        return {"success": False, "errors": [{"code": "update_rejected", "message": str(exc)}]}
-    except Exception as exc:  # noqa: BLE001 - network/download failures surface honestly
-        return {"success": False, "errors": [{"code": "update_failed", "message": str(exc)}]}
+        log.warning("update package rejected during validation: %s", exc)
+        safe_msg = (
+            str(exc)
+            if str(exc).startswith("update rejected:")
+            else "Update archive validation failed; see server logs for details."
+        )
+        return {"success": False, "errors": [{"code": "update_rejected", "message": safe_msg}]}
+    except (urllib.error.URLError, zipfile.BadZipFile, OSError):
+        log.exception("update download or staging I/O failed")
+        return {
+            "success": False,
+            "errors": [
+                {
+                    "code": "update_failed",
+                    "message": "Update download or extraction failed; see server logs for details.",
+                }
+            ],
+        }
+    except Exception:  # noqa: BLE001 — keep raw internals/paths in server logs only
+        log.exception("unexpected error while staging update")
+        return {
+            "success": False,
+            "errors": [
+                {
+                    "code": "update_failed",
+                    "message": "Update staging failed unexpectedly; see server logs for details.",
+                }
+            ],
+        }
     return {"success": True, **result}
 
 
@@ -1974,15 +2008,13 @@ def submit_feedback(feedback: dict[str, str]) -> dict[str, str]:
     Stores feedback at the endpoint specified by TRINITY_FEEDBACK_ENDPOINT.
     When TRINITY_ANALYTICS_ENABLED is true, also records analytics.
     """
-    import urllib.request
-
     message = feedback.get("message", "")
     rating = feedback.get("rating", "")
     email = feedback.get("email", "")
 
     # Log the feedback
-    log = get_logger("feedback")
-    log.info(
+    feedback_log = get_logger("feedback")
+    feedback_log.info(
         "feedback received",
         extra={
             "ctx": {
@@ -2008,8 +2040,14 @@ def submit_feedback(feedback: dict[str, str]) -> dict[str, str]:
             )
             with urllib.request.urlopen(req, timeout=5) as resp:
                 resp.read()
-        except Exception:  # noqa: BLE001 - network failures surface honestly
-            pass  # feedback stored locally even if endpoint unreachable
+        except (urllib.error.URLError, OSError, TimeoutError, ValueError) as exc:
+            # Expected transport/endpoint failures leave local feedback intact
+            # without silently hiding non-transport programming bugs.
+            feedback_log.warning(
+                "feedback forwarding failed; kept locally: %s",
+                exc,
+                extra={"ctx": {"endpoint": feedback_endpoint}},
+            )
 
     # Record analytics if enabled
     if TRINITY_ANALYTICS_ENABLED:
@@ -2298,11 +2336,25 @@ def fix_apply(
     from src.engines.crosscheck.report import assemble_report
     from src.engines.crosscheck.record import DesignRecordError
 
-    # Derive current attempt count from existing fix:* snapshots
+    # Load the record first so invalid/missing records report 404 directly.
+    try:
+        rec = load_record(record_id)
+    except DesignRecordError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    # Derive current attempt count from existing fix:* snapshots. Do not
+    # silently collapse unexpected storage errors to [] (which would bypass
+    # the 3-attempt limit).
     try:
         existing_snapshots = list_snapshots(record_id)
-    except Exception:  # noqa: BLE001 — a broken history must not block a fresh fix attempt
+    except FileNotFoundError:
         existing_snapshots = []
+    except DesignRecordError as exc:
+        log.exception("fix_apply snapshot history unreadable for %s", record_id)
+        raise HTTPException(
+            status_code=409,
+            detail="Unable to verify fix attempt history safely; inspect server logs.",
+        ) from exc
 
     attempt_num = 1
     for snap in existing_snapshots:
@@ -2324,12 +2376,6 @@ def fix_apply(
             detail=f"Maximum of 3 fix attempts reached (attempt {attempt_num} requested)",
         )
 
-    # Load the record
-    try:
-        rec = load_record(record_id)
-    except DesignRecordError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
     # Before-state snapshot (for the "before" side of the response)
     before_snapshot_id = str(
         take_snapshot(rec, reason=f"fix:attempt-{attempt_num}")
@@ -2339,11 +2385,22 @@ def fix_apply(
     new_record = apply_patch(rec, patch)
     if new_record is None:
         # Stale or invalid patch
-        # Restore the before snapshot we just took
+        # Restore the before snapshot we just took; surface rollback failures explicitly.
         try:
             restore_snapshot(record_id, int(before_snapshot_id))
-        except Exception:  # noqa: BLE001 — best-effort rollback; the refusal is the verdict
-            pass
+        except (DesignRecordError, OSError) as exc:
+            log.exception(
+                "fix_apply rollback restore failed for %s snapshot %s",
+                record_id,
+                before_snapshot_id,
+            )
+            raise HTTPException(
+                status_code=500,
+                detail=(
+                    f"Patch is stale or invalid and snapshot rollback to "
+                    f"{before_snapshot_id} failed; record may be in a degraded state."
+                ),
+            ) from exc
         raise HTTPException(
             status_code=400,
             detail="Patch is stale or invalid against the current record",
