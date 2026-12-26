@@ -96,6 +96,7 @@ class Router:
         remaining: dict[str, Any] = {node.id: node for node in sorted_nodes}
         executed: list[Any] = []
         job_results: list[dict[str, Any]] = []
+        node_errors: dict[str, str] = {}
 
         while remaining:
             ready = [
@@ -114,6 +115,9 @@ class Router:
             for node in ready:
                 exec_result = self.execute_simple(node.engine, node.operation, node.parameters)
                 node.status = "completed" if exec_result["status"] == "completed" else "failed"
+                if node.status == "failed":
+                    err = exec_result.get("error")
+                    node_errors[node.id] = str(err) if err else "node execution failed"
                 executed.append(node)
                 del remaining[node.id]
                 result = exec_result.get("result") or {}
@@ -131,18 +135,20 @@ class Router:
         # Build results dict
         results: dict[str, Any] = {}
         for node in executed:
-            results[node.id] = {
+            entry: dict[str, Any] = {
                 "status": node.status,
                 "engine": node.engine,
                 "operation": node.operation,
             }
+            if node.id in node_errors:
+                entry["error"] = node_errors[node.id]
+            results[node.id] = entry
 
-        # If any node failed, surface the first error
         first_error: str | None = None
         for node in executed:
-            if node.status == "failed" and first_error is None:
-                # Find the error from the last execute_simple call
-                first_error = "node execution failed"  # simplified
+            if node.status == "failed":
+                first_error = node_errors.get(node.id, "node execution failed")
+                break
 
         from src.engines.crosscheck.record_builder import build_design_record
 
