@@ -5,6 +5,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 COMPONENT = REPO / "frontend" / "components" / "trinity" / "SavedProjects.tsx"
 PROJECTS_PAGE = REPO / "frontend" / "app" / "projects" / "page.tsx"
+PROJECTS_CLIENT = REPO / "frontend" / "app" / "projects" / "ProjectsClient.tsx"
 
 
 def test_projects_page_has_saved_projects_snapshots_restore_and_artifacts() -> None:
@@ -35,7 +36,9 @@ def test_projects_page_has_saved_projects_snapshots_restore_and_artifacts() -> N
     ):
         assert token in source, token
     page = PROJECTS_PAGE.read_text(encoding="utf-8")
-    assert "<SavedProjects />" in page
+    assert "<ProjectsClient />" in page
+    client = PROJECTS_CLIENT.read_text(encoding="utf-8")
+    assert "<SavedProjects />" in client
 
 
 def test_artifact_manager_list_all_returns_catalog_metadata(monkeypatch) -> None:
