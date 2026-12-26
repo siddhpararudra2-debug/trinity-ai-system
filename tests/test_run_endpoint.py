@@ -106,36 +106,31 @@ def test_design_prompt_runs_fixed_template_and_ends_verified(
     assert body["template"] == "cad_pcb_firmware_verify"
 
     steps = body["steps"]
+    # QA-007.1: CAD-only prompt — no firmware step is fabricated.
     assert [step["id"] for step in steps] == [
         "cad_generate",
         "pcb_generate",
-        "firmware_generate",
         "verification_verify",
     ]
     assert [step["engine"] for step in steps] == [
         "cad",
         "pcb",
-        "firmware",
         "verification",
     ]
     assert [step["status"] for step in steps] == [
         "completed",
         "completed",
         "completed",
-        "completed",
     ]
     assert steps[1]["depends_on"] == ["cad_generate"]
     assert steps[2]["depends_on"] == ["pcb_generate"]
-    assert steps[3]["depends_on"] == ["firmware_generate"]
 
     cad = steps[0]
     assert cad["result"]["triangle_count"] > 0
     pcb = steps[1]
     assert pcb["result"]["component_count"] == 2
-    firmware = steps[2]
-    assert firmware["result"]["mcu"] == "ESP32-WROOM-32"
 
-    verification = steps[3]
+    verification = steps[2]
     # Verification ran against the PCB step's real placed components via a
     # {node:...} reference and resolved both parts from the parts catalog.
     assert verification["parameters"]["components"] == pcb["result"]["components"]
@@ -157,7 +152,6 @@ def test_design_prompt_runs_fixed_template_and_ends_verified(
     assert set(body["calculations"]) == {
         "cad_generate",
         "pcb_generate",
-        "firmware_generate",
         "verification_verify",
     }
     assert body["docs"] == []
@@ -178,16 +172,14 @@ def test_pcb_prompt_starts_fixed_template_at_pcb(client) -> None:
     assert body["template"] == "cad_pcb_firmware_verify"
     assert [step["id"] for step in body["steps"]] == [
         "pcb_generate",
-        "firmware_generate",
         "verification_verify",
     ]
     assert [step["status"] for step in body["steps"]] == [
         "completed",
         "completed",
-        "completed",
     ]
     assert body["success"] is True
-    verification = body["steps"][2]
+    verification = body["steps"][1]
     assert verification["result"]["verified"] is True
     assert verification["result"]["total_components"] == 2
     assert verification["result"]["verified_count"] == 2

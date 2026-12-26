@@ -14,23 +14,21 @@ def test_cad_prompt_gets_fixed_design_template() -> None:
 
     assert plan["template"] == "cad_pcb_firmware_verify"
     steps = plan["steps"]
+    # QA-007.1: a CAD-only prompt asks for no firmware, so no firmware step
+    # is invented; verification follows the PCB step it threads from.
     assert [step["engine"] for step in steps] == [
         "cad",
         "pcb",
-        "firmware",
         "verification",
     ]
     assert [step["id"] for step in steps] == [
         "cad_generate",
         "pcb_generate",
-        "firmware_generate",
         "verification_verify",
     ]
-    # Linear chain: each step depends on the one before it.
     assert steps[0]["depends_on"] == []
     assert steps[1]["depends_on"] == ["cad_generate"]
     assert steps[2]["depends_on"] == ["pcb_generate"]
-    assert steps[3]["depends_on"] == ["firmware_generate"]
     # Every step carries a status.
     assert all(step["status"] == "pending" for step in steps)
     for step in steps:
@@ -40,7 +38,7 @@ def test_cad_prompt_gets_fixed_design_template() -> None:
 def test_design_template_threads_real_outputs() -> None:
     routed = route_prompt("Create a 50 mm quadcopter frame")
     steps = plan_workflow(routed)["steps"]
-    verify = steps[3]
+    verify = steps[-1]
     assert verify["parameters"]["components"] == (
         "{node:pcb_generate}.result.components"
     )
@@ -64,7 +62,9 @@ def test_pcb_prompt_starts_the_design_template_at_pcb() -> None:
 
     assert plan["template"] == "cad_pcb_firmware_verify"
     steps = plan["steps"]
-    assert [step["engine"] for step in steps] == ["pcb", "firmware", "verification"]
+    # PCB-only prompt (esp32 is a component, not a firmware request): no
+    # firmware step is fabricated.
+    assert [step["engine"] for step in steps] == ["pcb", "verification"]
     assert steps[0]["id"] == "pcb_generate"
     assert steps[0]["depends_on"] == []
     assert steps[0]["parameters"]["components"] == [
@@ -95,6 +95,45 @@ def test_research_prompt_gets_single_engine_template() -> None:
     assert step["engine"] == "research"
     assert step["operation"] == "search"
     assert step["parameters"]["query"] == "thermal runaway"
+
+
+def test_design_template_adds_firmware_only_when_requested() -> None:
+    routed = {
+        "engine": "pcb",
+        "text": "make a pcb 50 x 40 mm with an esp32 and write the firmware",
+        "params": {
+            "operation": "generate",
+            "parameters": {
+                "components": [{"part": "esp32"}],
+                "firmware": {"project_id": "rover", "features": ["blink"], "pins": [{"pin": 2}]},
+            },
+        },
+    }
+    steps = plan_workflow(routed)["steps"]
+    assert [step["engine"] for step in steps] == ["pcb", "firmware", "verification"]
+    fw = steps[1]
+    assert fw["parameters"] == {
+        "mcu": "ESP32-WROOM-32",
+        "project_id": "rover",
+        "features": ["blink"],
+        "pins": [{"pin": 2}],
+    }
+    assert fw["depends_on"] == ["pcb_generate"]
+    assert steps[2]["depends_on"] == ["firmware_generate", "pcb_generate"]
+
+
+def test_design_template_firmware_without_mcu_fails_explicitly() -> None:
+    import pytest
+
+    routed = {
+        "engine": "pcb",
+        "params": {
+            "operation": "generate",
+            "parameters": {"firmware": {"project_id": "rover"}},
+        },
+    }
+    with pytest.raises(ValueError, match="no MCU"):
+        plan_workflow(routed)
 
 
 def test_firmware_prompt_gets_single_engine_template() -> None:

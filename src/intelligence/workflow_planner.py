@@ -9,10 +9,80 @@ a step consumes the previous step's real output instead of a fabricated one.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 # Engines that form the fixed design template: CAD -> PCB -> firmware -> verify.
 _DESIGN_ENGINES = frozenset({"cad", "pcb"})
+
+# Firmware intent in routed input: an explicit firmware parameter block, or
+# prompt text (when a caller preserves it) asking for firmware. A bare MCU
+# part name in PCB components is NOT firmware intent on its own.
+_FIRMWARE_TEXT_RE = re.compile(
+    r"\b(firmware|microcontroller\s+(?:code|project|program)|embedded\s+(?:code|software|program))\b",
+    re.IGNORECASE,
+)
+_FIRMWARE_PARAM_KEYS = ("mcu", "project_id", "features", "pins")
+_MCU_ALIASES = {
+    "esp32": "ESP32-WROOM-32",
+    "esp32-wroom-32": "ESP32-WROOM-32",
+    "stm32f401re": "STM32F401RE",
+    "rp2040": "RP2040",
+}
+
+
+def _firmware_request(routed, parameters, pcb_parameters):
+    """Return firmware params if the routed input actually asks for firmware.
+
+    Sources, in order: a nested ``firmware`` dict or firmware keys in the
+    routed parameters, firmware keys at the top level of ``routed``, or
+    firmware-intent text preserved on ``routed``. ``mcu``/``project_id``
+    are derived from that input (MCU aliases matched against the PCB
+    components the user specified). Returns None when no firmware was
+    requested — CAD/PCB-only plans must not silently invent firmware.
+    Raises ValueError when firmware was requested but no MCU is derivable.
+    """
+    requested: dict[str, Any] = {}
+    nested = parameters.get("firmware") if isinstance(parameters, dict) else None
+    if isinstance(nested, dict):
+        requested.update(nested)
+    if isinstance(routed, dict):
+        top = routed.get("firmware")
+        if isinstance(top, dict):
+            requested.update(top)
+        for key in _FIRMWARE_PARAM_KEYS:
+            if isinstance(parameters, dict) and parameters.get(key) is not None and key not in requested:
+                requested[key] = parameters[key]
+        # An explicit routed firmware operation/piece is also intent.
+        text = str(routed.get("text") or routed.get("prompt") or "")
+    else:
+        text = ""
+    if not requested and not _FIRMWARE_TEXT_RE.search(text):
+        return None
+
+    mcu = requested.get("mcu")
+    if not mcu:
+        haystacks = [text]
+        for comp in (pcb_parameters or {}).get("components") or []:
+            if isinstance(comp, dict):
+                haystacks.append(str(comp.get("part") or comp.get("name") or ""))
+        joined = " ".join(haystacks).lower()
+        for alias, canonical in _MCU_ALIASES.items():
+            if alias in joined:
+                mcu = canonical
+                break
+    if not mcu:
+        raise ValueError(
+            "firmware step requested but no MCU could be derived from the "
+            "routed firmware parameters or PCB components; provide 'mcu'"
+        )
+    project_id = requested.get("project_id") or requested.get("name") or "design"
+    return {
+        "mcu": _MCU_ALIASES.get(str(mcu).lower(), mcu),
+        "project_id": project_id,
+        "features": list(requested.get("features") or []),
+        "pins": list(requested.get("pins") or []),
+    }
 
 _DEFAULT_PCB_COMPONENTS = [{"part": "esp32"}, {"part": "regulator"}]
 
@@ -125,20 +195,28 @@ def _design_template(routed, starting_design: dict[str, Any] | None = None):
         )
     )
 
-    steps.append(
-        _step(
-            "firmware_generate",
-            "firmware",
-            "generate",
-            {
-                "mcu": "ESP32-WROOM-32",
-                "project_id": "design",
-                "features": [],
-                "pins": [],
-            },
-            depends_on=["pcb_generate"],
-        )
+    # QA-007.1: firmware is conditional. Only include it when the routed
+    # input actually asks for firmware, with parameters derived from that
+    # input — never a hardcoded ESP32 step for every design plan.
+    # Derive the MCU only from components the user actually specified, never
+    # from the planner's default PCB components.
+    firmware_params = _firmware_request(
+        routed,
+        parameters,
+        {"components": (parameters or {}).get("components") or []},
     )
+    verify_depends = ["pcb_generate"]
+    if firmware_params is not None:
+        steps.append(
+            _step(
+                "firmware_generate",
+                "firmware",
+                "generate",
+                firmware_params,
+                depends_on=["pcb_generate"],
+            )
+        )
+        verify_depends = ["firmware_generate", "pcb_generate"]
 
     steps.append(
         _step(
@@ -150,7 +228,7 @@ def _design_template(routed, starting_design: dict[str, Any] | None = None):
                 # actually placed instead of fabricating a component list.
                 "components": "{node:pcb_generate}.result.components",
             },
-            depends_on=["firmware_generate"],
+            depends_on=verify_depends,
         )
     )
     return steps
