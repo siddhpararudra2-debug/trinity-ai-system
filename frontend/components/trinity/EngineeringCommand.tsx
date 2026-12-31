@@ -165,7 +165,7 @@ export default function EngineeringCommand({ onResult, onStageChange, onRun }: P
               <span id="command-hint" style={{ opacity: busy ? 0.35 : 0.6 }}>⌘ + ENTER to generate</span>
             </div>
 
-            <div className="command-history" aria-label="Example requirements">
+            <div className="command-history" role="group" aria-label="Example requirements">
               {EXAMPLES.map((ex) => (
                 <button key={ex} className="history-chip" onClick={() => setText(ex)} type="button" disabled={busy}>
                   {ex}
