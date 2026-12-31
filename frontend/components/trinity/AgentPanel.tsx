@@ -86,7 +86,7 @@ export default function AgentPanel() {
 
       <div className="agent-controls">
         <textarea
-          className="agent-prompt-input"
+          className="agent-prompt-input" aria-label="Agent task prompt"
           placeholder="describe the engineering task for the agent…"
           value={prompt}
           disabled={busy}

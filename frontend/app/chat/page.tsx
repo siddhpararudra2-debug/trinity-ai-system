@@ -233,7 +233,7 @@ function ResultContent({ result }: { result: TrinityResult }) {
       <strong>{part} generated</strong>
       {typeof triangles === 'number' && <span>{triangles.toLocaleString()} triangles · {result.validation?.status ?? 'GENERATED'}</span>}
       {result.artifacts.length > 0 && (
-        <div className="artifact-links" aria-label="Generated files">
+        <div className="artifact-links" role="group" aria-label="Generated files">
           {result.artifacts.map((artifact) => (
             <a key={artifact.artifact_id} href={getArtifactUrl(artifact.artifact_id)} target="_blank" rel="noreferrer">
               {artifact.type.toUpperCase()} ↓

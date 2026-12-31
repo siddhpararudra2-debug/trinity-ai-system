@@ -424,7 +424,7 @@ export default function DagRunPanel({
       {nodes.length === 0 && <p className="dag-empty">No nodes yet.</p>}
 
       {onNodesChange && (
-        <div className="dag-planner" aria-label="Plan this pipeline">
+        <div className="dag-planner" role="group" aria-label="Plan this pipeline">
           <div className="dag-planner-row">
             <input
               type="text"
